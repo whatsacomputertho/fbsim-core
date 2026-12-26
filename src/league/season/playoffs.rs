@@ -795,7 +795,7 @@ impl LeagueSeasonPlayoffs {
     /// assert!(!my_playoffs.conference_brackets_started());
     /// ```
     pub fn conference_brackets_started(&self) -> bool {
-        for (_, bracket) in self.conference_brackets.iter() {
+        for bracket in self.conference_brackets.values() {
             // If any round has started, the playoffs have started
             for round in bracket {
                 if round.started() {

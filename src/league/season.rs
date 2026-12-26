@@ -1526,7 +1526,7 @@ impl LeagueSeason {
     pub fn standings(&self) -> Vec<(usize, LeagueTeamRecord)> {
         // Compute each team's record
         let mut standings: Vec<(usize, LeagueTeamRecord)> = Vec::new();
-        for (id, _) in self.teams.iter() {
+        for id in self.teams.keys() {
             let matchups = match self.team_matchups(*id) {
                 Ok(m) => m,
                 Err(_) => continue
@@ -3726,7 +3726,7 @@ mod tests {
         // Map team IDs to a tuple of usizes which represent:
         // Home games, away games, consecutive away games
         let mut home_away: BTreeMap<usize, (usize, usize, usize)> = BTreeMap::new();
-        for (id, _) in my_league_season.teams().iter() {
+        for id in my_league_season.teams().keys() {
             home_away.insert(*id, (0, 0, 0));
         }
         for week in my_league_season.weeks() {
@@ -3756,7 +3756,7 @@ mod tests {
         }
 
         // Assert that each team plays an equal number of home and away games
-        for (_, (home, away, _)) in home_away.iter() {
+        for (home, away, _) in home_away.values() {
             assert!(home == away);
         }
     }

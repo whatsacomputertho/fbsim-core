@@ -997,11 +997,8 @@ impl GameContext {
         let next_clock = u32::try_from(self.half_seconds as i32 - update_opts.duration as i32).unwrap_or_default();
 
         // Check if end of half
-        if next_clock == 0 && (self.quarter == 2 || self.quarter >=4) &&
-            !(update_opts.off_score == ScoreResult::Touchdown || update_opts.def_score == ScoreResult::Touchdown) {
-            return true;
-        }
-        false
+        next_clock == 0 && (self.quarter == 2 || self.quarter >=4) &&
+            !(update_opts.off_score == ScoreResult::Touchdown || update_opts.def_score == ScoreResult::Touchdown)
     }
 
     /// Get the updated game over property
@@ -1509,16 +1506,16 @@ impl std::fmt::Display for GameContext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let play_context = PlayContext::from(self);
         let (home_team_str, away_team_str) = if self.home_possession {
-            (format!("*{}", &self.home_team_short), String::from(&self.away_team_short))
+            (format!("*{}", self.home_team_short), String::from(&self.away_team_short))
         } else {
-            (String::from(&self.home_team_short), format!("*{}", &self.away_team_short))
+            (String::from(&self.home_team_short), format!("*{}", self.away_team_short))
         };
         let context_str = format!(
             "{} ({} {} - {} {})",
-            &play_context,
-            &home_team_str,
+            play_context,
+            home_team_str,
             self.home_score,
-            &away_team_str,
+            away_team_str,
             self.away_score
         );
         f.write_str(&context_str)

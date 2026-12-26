@@ -173,7 +173,7 @@ impl std::fmt::Display for Play {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let score_str = format!(
             "{} {} {}",
-            &self.context,
+            self.context,
             self.result,
             self.post_play
         );
@@ -1262,21 +1262,20 @@ impl GameSimulator {
         // Get the latest drive to sim or create new one if latest is complete
         let drives = game.drives_mut();
         let new_context = match drives.last_mut() {
-            Some(d) => {
-                if !d.complete() {
-                    match self.drive.sim_play(home, away, context, d, rng) {
-                        Ok(c) => c,
-                        Err(e) => return Err(format!("Error simulating next play of game: {}", e))
-                    }
-                } else {
-                    let mut new_drive = Drive::new();
-                    let new_context = match self.drive.sim_play(home, away, context, &mut new_drive, rng) {
-                        Ok(c) => c,
-                        Err(e) => return Err(format!("Error simulating the next play of game: {}", e))
-                    };
-                    drives.push(new_drive);
-                    new_context
+            Some(d) if !d.complete() => {
+                match self.drive.sim_play(home, away, context, d, rng) {
+                    Ok(c) => c,
+                    Err(e) => return Err(format!("Error simulating next play of game: {}", e))
                 }
+            },
+            Some(_) => {
+                let mut new_drive = Drive::new();
+                let new_context = match self.drive.sim_play(home, away, context, &mut new_drive, rng) {
+                    Ok(c) => c,
+                    Err(e) => return Err(format!("Error simulating the next play of game: {}", e))
+                };
+                drives.push(new_drive);
+                new_context
             },
             None => {
                 let mut new_drive = Drive::new();
@@ -1323,21 +1322,20 @@ impl GameSimulator {
         // Get the latest drive to sim or create new one if latest is complete
         let drives = game.drives_mut();
         let new_context = match drives.last_mut() {
-            Some(d) => {
-                if !d.complete() {
-                    match self.drive.sim_drive(home, away, context, d, rng) {
-                        Ok(c) => c,
-                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                    }
-                } else {
-                    let mut new_drive = Drive::new();
-                    let new_context = match self.drive.sim_drive(home, away, context, &mut new_drive, rng) {
-                        Ok(c) => c,
-                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                    };
-                    drives.push(new_drive);
-                    new_context
+            Some(d) if !d.complete() => {
+                match self.drive.sim_drive(home, away, context, d, rng) {
+                    Ok(c) => c,
+                    Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
                 }
+            },
+            Some(_) => {
+                let mut new_drive = Drive::new();
+                let new_context = match self.drive.sim_drive(home, away, context, &mut new_drive, rng) {
+                    Ok(c) => c,
+                    Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
+                };
+                drives.push(new_drive);
+                new_context
             },
             None => {
                 let mut new_drive = Drive::new();
@@ -1387,21 +1385,20 @@ impl GameSimulator {
         let mut game_over = next_context.game_over();
         while !game_over {
             let new_context = match drives.last_mut() {
-                Some(d) => {
-                    if !d.complete() {
-                        match self.drive.sim_drive(home, away, next_context, d, rng) {
-                            Ok(c) => c,
-                            Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                        }
-                    } else {
-                        let mut new_drive = Drive::new();
-                        let new_context = match self.drive.sim_drive(home, away, next_context, &mut new_drive, rng) {
-                            Ok(c) => c,
-                            Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                        };
-                        drives.push(new_drive);
-                        new_context
+                Some(d) if !d.complete() => {
+                    match self.drive.sim_drive(home, away, next_context, d, rng) {
+                        Ok(c) => c,
+                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
                     }
+                },
+                Some(_) => {
+                    let mut new_drive = Drive::new();
+                    let new_context = match self.drive.sim_drive(home, away, next_context, &mut new_drive, rng) {
+                        Ok(c) => c,
+                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
+                    };
+                    drives.push(new_drive);
+                    new_context
                 },
                 None => {
                     let mut new_drive = Drive::new();
@@ -1449,21 +1446,20 @@ impl GameSimulator {
         let mut game_over = next_context.game_over();
         while !game_over {
             let new_context = match drives.last_mut() {
-                Some(d) => {
-                    if !d.complete() {
-                        match self.drive.sim_drive(home, away, next_context, d, rng) {
-                            Ok(c) => c,
-                            Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                        }
-                    } else {
-                        let mut new_drive = Drive::new();
-                        let new_context = match self.drive.sim_drive(home, away, next_context, &mut new_drive, rng) {
-                            Ok(c) => c,
-                            Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                        };
-                        drives.push(new_drive);
-                        new_context
+                Some(d) if !d.complete() => {
+                    match self.drive.sim_drive(home, away, next_context, d, rng) {
+                        Ok(c) => c,
+                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
                     }
+                },
+                Some(_) => {
+                    let mut new_drive = Drive::new();
+                    let new_context = match self.drive.sim_drive(home, away, next_context, &mut new_drive, rng) {
+                        Ok(c) => c,
+                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
+                    };
+                    drives.push(new_drive);
+                    new_context
                 },
                 None => {
                     let mut new_drive = Drive::new();
