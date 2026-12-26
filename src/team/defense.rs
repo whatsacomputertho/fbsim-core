@@ -86,6 +86,7 @@ impl FootballTeamDefenseRaw {
 #[cfg_attr(feature = "wasm", derive(Tsify))]
 #[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
+#[serde(rename = "FootballTeamDefenseData")]
 pub struct FootballTeamDefense {
     blitzing: u32,
     rush_defense: u32,

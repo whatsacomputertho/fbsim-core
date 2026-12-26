@@ -57,6 +57,7 @@ impl FootballTeamCoachRaw {
 #[cfg_attr(feature = "wasm", derive(Tsify))]
 #[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
+#[serde(rename = "FootballTeamCoachData")]
 pub struct FootballTeamCoach {
     risk_taking: u32,
     run_pass: u32,

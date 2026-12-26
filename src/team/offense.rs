@@ -122,6 +122,7 @@ impl FootballTeamOffenseRaw {
 #[cfg_attr(feature = "wasm", derive(Tsify))]
 #[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
+#[serde(rename = "FootballTeamOffenseData")]
 pub struct FootballTeamOffense {
     passing: u32,
     blocking: u32,
