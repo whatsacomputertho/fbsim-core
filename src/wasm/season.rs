@@ -14,6 +14,7 @@ use crate::league::season::matchup::LeagueSeasonMatchups;
 use crate::league::season::playoffs::picture::PlayoffPicture;
 use crate::league::season::playoffs::PlayoffTeamStatus;
 use crate::game::play::Game as CoreGame;
+use crate::game::stat::OffensiveStats;
 use crate::league::season::{
     LeagueSeason, LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions,
 };
@@ -400,6 +401,16 @@ impl WasmLeagueSeason {
     pub fn team_matchups(&self, id: usize) -> Result<LeagueSeasonMatchups, JsError> {
         self.inner
             .team_matchups(id)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns a team's offensive stats totaled over its finished regular
+    /// season games (all zero before its first).
+    #[wasm_bindgen(js_name = "teamStats")]
+    pub fn team_stats(&self, id: usize) -> Result<OffensiveStats, JsError> {
+        self.inner
+            .team_matchups(id)
+            .map(|matchups| matchups.stats())
             .map_err(|e| JsError::new(&e))
     }
 

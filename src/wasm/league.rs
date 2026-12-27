@@ -10,6 +10,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::game::play::Game as CoreGame;
+use crate::game::stat::OffensiveStats;
 use crate::league::matchup::{LeagueMatchups, LeagueTeamRecord};
 use crate::league::season::matchup::LeagueSeasonMatchups;
 use crate::league::season::playoffs::picture::PlayoffPicture;
@@ -474,6 +475,27 @@ impl WasmLeague {
     ) -> Result<LeagueSeasonMatchups, JsError> {
         self.inner
             .team_season_matchups(id, year)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns a team's offensive stats totaled over its finished regular
+    /// season games in every season, the current one included (all zero
+    /// before its first).
+    #[wasm_bindgen(js_name = "teamStats")]
+    pub fn team_stats(&self, id: usize) -> Result<OffensiveStats, JsError> {
+        self.inner
+            .team_matchups(id)
+            .map(|matchups| matchups.stats())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns a team's offensive stats totaled over its finished regular
+    /// season games in one season (all zero before its first).
+    #[wasm_bindgen(js_name = "teamSeasonStats")]
+    pub fn team_season_stats(&self, id: usize, year: usize) -> Result<OffensiveStats, JsError> {
+        self.inner
+            .team_season_matchups(id, year)
+            .map(|matchups| matchups.stats())
             .map_err(|e| JsError::new(&e))
     }
 
