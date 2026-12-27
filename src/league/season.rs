@@ -2046,6 +2046,27 @@ impl LeagueSeason {
         }
     }
 
+    /// Get a team's playoff status
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    ///
+    /// // Create a season and add a team
+    /// let mut my_league_season = LeagueSeason::new();
+    /// my_league_season.add_team(0, FootballTeam::new());
+    ///
+    /// // A team not in the playoffs has no playoff status
+    /// assert!(my_league_season.team_playoff_status(0).is_err());
+    /// ```
+    pub fn team_playoff_status(&self, team_id: usize) -> Result<playoffs::PlayoffTeamStatus, String> {
+        if !self.team_exists(team_id) {
+            return Err(format!("No season team with ID: {}", team_id));
+        }
+        self.playoffs.team_status(team_id)
+    }
+
     /// Check if a team won the championship this season
     ///
     /// ### Example
@@ -3823,6 +3844,179 @@ mod tests {
         options.use_conference_brackets = true;
         options.playoff_teams_per_conference = per_conference;
         options
+    }
+
+    /// A team's playoff status as (round, eliminated, champion)
+    fn playoff_status(season: &LeagueSeason, team_id: usize) -> (usize, bool, bool) {
+        let status = season.team_playoff_status(team_id).unwrap();
+        (status.round(), status.eliminated(), status.champion())
+    }
+
+    /// The teams of a playoff round's games, as (winner, loser) once played
+    fn round_results(round: &LeagueSeasonWeek) -> Vec<(usize, usize)> {
+        round
+            .matchups()
+            .iter()
+            .map(|m| {
+                let winner = m.winner().unwrap();
+                let loser = if winner == *m.home_team() { *m.away_team() } else { *m.home_team() };
+                (winner, loser)
+            })
+            .collect()
+    }
+
+    fn round_teams(round: &LeagueSeasonWeek) -> Vec<usize> {
+        round.matchups().iter().flat_map(|m| [*m.home_team(), *m.away_team()]).collect()
+    }
+
+    /// Every team but the champion lost in the round its status names, the
+    /// rounds counted over its conference bracket and then the winners bracket
+    fn assert_final_statuses(season: &LeagueSeason, conference_rounds: usize) {
+        let playoffs = season.playoffs();
+        let champion = playoffs.champion().unwrap();
+        assert_eq!(playoff_status(season, champion), (playoffs.num_rounds() - 1, false, true));
+        for team_id in (0..season.teams().len()).filter(|id| playoffs.team_in_playoffs(*id) && *id != champion) {
+            let (round, eliminated, champion) = playoff_status(season, team_id);
+            assert!(eliminated && !champion, "team {}", team_id);
+            let week = if round < conference_rounds {
+                let conference = playoffs.team_conference(team_id).unwrap();
+                &playoffs.conference_bracket(conference).unwrap()[round]
+            } else {
+                &playoffs.winners_bracket()[round - conference_rounds]
+            };
+            assert!(
+                round_results(week).iter().any(|(_, loser)| *loser == team_id),
+                "team {} did not lose in round {}",
+                team_id,
+                round
+            );
+        }
+    }
+
+    #[test]
+    fn test_team_playoff_status_single_bracket() {
+        let mut rng = StdRng::seed_from_u64(7);
+        let mut season = LeagueSeason::new();
+        for id in 0..6 {
+            season.add_team(id, FootballTeam::new()).unwrap();
+        }
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        season.sim_regular_season(&mut rng).unwrap();
+        assert!(season.team_playoff_status(0).is_err());
+        assert!(season.team_playoff_status(6).is_err());
+
+        // Six teams: a wild card round of four, the top two seeds waiting
+        let mut options = LeagueSeasonPlayoffOptions::new();
+        options.num_playoff_teams = 6;
+        season.generate_playoffs(options, &mut rng).unwrap();
+        assert_eq!(season.playoffs().num_rounds(), 3);
+        let wild_card = season.playoffs().conference_bracket(0).unwrap()[0].clone();
+        assert_eq!(round_teams(&wild_card).len(), 4);
+        for id in 0..6 {
+            let round = if round_teams(&wild_card).contains(&id) { 0 } else { 1 };
+            assert_eq!(playoff_status(&season, id), (round, false, false), "team {}", id);
+        }
+
+        // The wild card losers are out in round 0, its winners wait for round
+        // 1 before and after it is generated
+        season.sim_playoff_round(0, &mut rng).unwrap();
+        let results = round_results(&season.playoffs().conference_bracket(0).unwrap()[0]);
+        for _ in 0..2 {
+            for (winner, loser) in results.iter() {
+                assert_eq!(playoff_status(&season, *winner), (1, false, false));
+                assert_eq!(playoff_status(&season, *loser), (0, true, false));
+            }
+            if season.playoffs().conference_bracket(0).unwrap().len() == 1 {
+                season.generate_next_playoff_round(&mut rng).unwrap();
+            }
+        }
+
+        season.sim_playoffs(&mut rng).unwrap();
+        assert_final_statuses(&season, 3);
+    }
+
+    #[test]
+    fn test_team_playoff_status_winners_bracket_bye() {
+        // Three conferences of two teams: each plays its final, then the
+        // winners bracket has a wild card game and a bye before its final
+        let mut rng = StdRng::seed_from_u64(3);
+        let mut season = LeagueSeason::new();
+        for id in 0..6 {
+            season.add_team(id, FootballTeam::new()).unwrap();
+        }
+        for first in [0, 2, 4] {
+            let mut conference = LeagueConference::new();
+            let mut division = LeagueDivision::new();
+            division.add_team(first).unwrap();
+            division.add_team(first + 1).unwrap();
+            conference.add_division(division).unwrap();
+            season.add_conference(conference).unwrap();
+        }
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        season.sim_regular_season(&mut rng).unwrap();
+        season.generate_playoffs(conference_options(2), &mut rng).unwrap();
+        assert_eq!(season.playoffs().num_rounds(), 3);
+
+        // The conference champions wait for the winners bracket's wild card
+        // round until it is generated; then the one left out waits for the final
+        season.sim_playoff_round(0, &mut rng).unwrap();
+        let champions: Vec<usize> = (0..3)
+            .map(|c| season.playoffs().conference_champion(c).unwrap())
+            .collect();
+        for champion in champions.iter() {
+            assert_eq!(playoff_status(&season, *champion), (1, false, false));
+        }
+        season.generate_next_playoff_round(&mut rng).unwrap();
+        let wild_card = round_teams(&season.playoffs().winners_bracket()[0]);
+        assert_eq!(wild_card.len(), 2);
+        for champion in champions.iter() {
+            let round = if wild_card.contains(champion) { 1 } else { 2 };
+            assert_eq!(playoff_status(&season, *champion), (round, false, false));
+        }
+
+        season.sim_playoffs(&mut rng).unwrap();
+        assert_final_statuses(&season, 1);
+    }
+
+    #[test]
+    fn test_team_playoff_status_conference_brackets() {
+        let mut rng = StdRng::seed_from_u64(11);
+        let mut season = season_with_conferences(3, 3);
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        season.sim_regular_season(&mut rng).unwrap();
+
+        // Each conference: a wild card game, then its final; then the
+        // championship between the conference champions
+        season.generate_playoffs(conference_options(3), &mut rng).unwrap();
+        assert_eq!(season.playoffs().num_rounds(), 3);
+        for conference in 0..2 {
+            for (id, team) in season.playoffs().conference_teams(conference) {
+                let round = if team.seed() == 1 { 1 } else { 0 };
+                assert_eq!(playoff_status(&season, id), (round, false, false), "team {}", id);
+            }
+        }
+
+        // With the conference brackets done, their champions wait for the
+        // championship, before and after it is generated
+        season.sim_playoff_round(0, &mut rng).unwrap();
+        season.generate_next_playoff_round(&mut rng).unwrap();
+        season.sim_playoff_round(1, &mut rng).unwrap();
+        let champions: Vec<usize> = (0..2)
+            .map(|c| season.playoffs().conference_champion(c).unwrap())
+            .collect();
+        for _ in 0..2 {
+            for champion in champions.iter() {
+                assert_eq!(playoff_status(&season, *champion), (2, false, false));
+            }
+            if season.playoffs().winners_bracket().is_empty() {
+                season.generate_next_playoff_round(&mut rng).unwrap();
+            }
+        }
+
+        season.sim_playoffs(&mut rng).unwrap();
+        assert_final_statuses(&season, 2);
+        let runner_up = champions.iter().find(|id| Some(**id) != season.playoffs().champion()).unwrap();
+        assert_eq!(playoff_status(&season, *runner_up), (2, true, false));
     }
 
     #[test]
