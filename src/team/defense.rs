@@ -84,9 +84,8 @@ impl FootballTeamDefenseRaw {
 /// A `FootballTeamDefense` represents a football team defense
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
 #[cfg_attr(feature = "wasm", derive(Tsify))]
-#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
-#[serde(rename = "FootballTeamDefenseData")]
 pub struct FootballTeamDefense {
     blitzing: u32,
     rush_defense: u32,

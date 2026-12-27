@@ -55,9 +55,8 @@ impl FootballTeamCoachRaw {
 /// A `FootballTeamCoach` represents a football team coach
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
 #[cfg_attr(feature = "wasm", derive(Tsify))]
-#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
-#[serde(rename = "FootballTeamCoachData")]
 pub struct FootballTeamCoach {
     risk_taking: u32,
     run_pass: u32,

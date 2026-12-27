@@ -23,6 +23,7 @@ pub struct LeagueSeasonMatchup {
     home_team: usize,
     away_team: usize,
     context: GameContext,
+    #[cfg_attr(feature = "wasm", tsify(type = "GameData | undefined"))]
     game: Option<Game>,
     home_stats: Option<OffensiveStats>,
     away_stats: Option<OffensiveStats>
@@ -344,6 +345,8 @@ impl std::fmt::Display for LeagueSeasonMatchup {
 /// # `LeagueSeasonMatchups` struct
 ///
 /// Represents a list of matchups for a given team during a given season
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
 pub struct LeagueSeasonMatchups {
     team_id: usize,

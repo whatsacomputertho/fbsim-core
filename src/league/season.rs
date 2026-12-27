@@ -404,12 +404,16 @@ impl LeagueSeasonPlayoffOptions {
 ///
 /// A `LeagueSeason` represents a season of a football league.
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
 pub struct LeagueSeason {
     year: usize,
     teams: BTreeMap<usize, FootballTeam>,
     conferences: Vec<LeagueConference>,
+    #[cfg_attr(feature = "wasm", tsify(type = "LeagueSeasonWeek[]"))]
     weeks: Vec<LeagueSeasonWeek>,
+    #[cfg_attr(feature = "wasm", tsify(type = "LeagueSeasonPlayoffs"))]
     playoffs: LeagueSeasonPlayoffs
 }
 

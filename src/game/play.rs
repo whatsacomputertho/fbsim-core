@@ -37,10 +37,15 @@ pub trait PlaySimulatable {
 ///
 /// A `Play` represents the outcome of a play
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct Play {
+    #[cfg_attr(feature = "wasm", tsify(type = "GameContext"))]
     context: GameContext,
+    #[cfg_attr(feature = "wasm", tsify(type = "PlayTypeResult"))]
     result: PlayTypeResult,
+    #[cfg_attr(feature = "wasm", tsify(type = "PlayTypeResult"))]
     post_play: PlayTypeResult
 }
 
@@ -351,9 +356,12 @@ impl std::fmt::Display for DriveResult {
 ///
 /// A `Drive` represents the outcome of a drive
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct Drive {
     plays: Vec<Play>,
+    #[cfg_attr(feature = "wasm", tsify(type = "DriveResult"))]
     result: DriveResult,
     complete: bool
 }
@@ -902,6 +910,8 @@ impl DriveSimulator {
 ///
 /// A `Game` represents the outcome of a game
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct Game {
     drives: Vec<Drive>,

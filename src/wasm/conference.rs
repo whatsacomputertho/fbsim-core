@@ -56,7 +56,7 @@ impl WasmLeagueDivision {
     }
 
     /// Returns the team IDs in this division.
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, unchecked_return_type = "number[]")]
     pub fn teams(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(self.inner.teams())
             .map_err(|e| JsError::new(&e.to_string()))
@@ -75,7 +75,7 @@ impl WasmLeagueDivision {
     }
 
     /// Returns the division as a JSON-serializable object.
-    #[wasm_bindgen(js_name = "toJSON")]
+    #[wasm_bindgen(js_name = "toJSON", unchecked_return_type = "LeagueDivisionData")]
     pub fn to_json(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner)
             .map_err(|e| JsError::new(&e.to_string()))
@@ -150,14 +150,14 @@ impl WasmLeagueConference {
     }
 
     /// Returns the divisions as a JSON array.
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, unchecked_return_type = "LeagueDivisionData[]")]
     pub fn divisions(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(self.inner.divisions())
             .map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// Returns all team IDs across all divisions.
-    #[wasm_bindgen(js_name = "allTeams")]
+    #[wasm_bindgen(js_name = "allTeams", unchecked_return_type = "number[]")]
     pub fn all_teams(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner.all_teams())
             .map_err(|e| JsError::new(&e.to_string()))
@@ -182,7 +182,7 @@ impl WasmLeagueConference {
     }
 
     /// Returns the conference as a JSON-serializable object.
-    #[wasm_bindgen(js_name = "toJSON")]
+    #[wasm_bindgen(js_name = "toJSON", unchecked_return_type = "LeagueConferenceData")]
     pub fn to_json(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner)
             .map_err(|e| JsError::new(&e.to_string()))

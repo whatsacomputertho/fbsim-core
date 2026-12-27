@@ -9,6 +9,10 @@
 
 use wasm_bindgen::prelude::*;
 
+use crate::league::matchup::LeagueTeamRecord;
+use crate::league::season::matchup::LeagueSeasonMatchups;
+use crate::league::season::playoffs::picture::PlayoffPicture;
+use crate::game::play::Game as CoreGame;
 use crate::league::season::{
     LeagueSeason, LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions,
 };
@@ -84,8 +88,8 @@ impl WasmLeagueSeason {
         self.inner.team_exists(id)
     }
 
-    /// Returns the teams as a JSON object (BTreeMap<usize, FootballTeam>).
-    #[wasm_bindgen(getter)]
+    /// Returns the teams as a JS `Map` from team ID to team.
+    #[wasm_bindgen(getter, unchecked_return_type = "Map<number, FootballTeamData>")]
     pub fn teams(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(self.inner.teams())
             .map_err(|e| JsError::new(&e.to_string()))
@@ -107,7 +111,7 @@ impl WasmLeagueSeason {
     }
 
     /// Returns the conferences as a JSON array.
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, unchecked_return_type = "LeagueConferenceData[]")]
     pub fn conferences(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(self.inner.conferences())
             .map_err(|e| JsError::new(&e.to_string()))
@@ -167,12 +171,10 @@ impl WasmLeagueSeason {
         week: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<JsValue, JsError> {
-        let game = self
-            .inner
+    ) -> Result<CoreGame, JsError> {
+        self.inner
             .sim_matchup(week, matchup, rng.inner_mut())
-            .map_err(|e| JsError::new(&e))?;
-        serde_wasm_bindgen::to_value(&game).map_err(|e| JsError::new(&e.to_string()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Simulates a single play of a matchup. Returns the game log as JSON
@@ -183,17 +185,10 @@ impl WasmLeagueSeason {
         week: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<JsValue, JsError> {
-        let result = self
-            .inner
+    ) -> Result<Option<CoreGame>, JsError> {
+        self.inner
             .sim_play(week, matchup, rng.inner_mut())
-            .map_err(|e| JsError::new(&e))?;
-        match result {
-            Some(game) => {
-                serde_wasm_bindgen::to_value(&game).map_err(|e| JsError::new(&e.to_string()))
-            }
-            None => Ok(JsValue::UNDEFINED),
-        }
+            .map_err(|e| JsError::new(&e))
     }
 
     // ---------------------------------------------------------------
@@ -263,12 +258,10 @@ impl WasmLeagueSeason {
         round: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<JsValue, JsError> {
-        let game = self
-            .inner
+    ) -> Result<CoreGame, JsError> {
+        self.inner
             .sim_playoff_matchup(conference, round, matchup, rng.inner_mut())
-            .map_err(|e| JsError::new(&e))?;
-        serde_wasm_bindgen::to_value(&game).map_err(|e| JsError::new(&e.to_string()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Simulates a single play of a playoff matchup. Returns game log as JSON
@@ -280,17 +273,10 @@ impl WasmLeagueSeason {
         round: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<JsValue, JsError> {
-        let result = self
-            .inner
+    ) -> Result<Option<CoreGame>, JsError> {
+        self.inner
             .sim_playoff_play(conference, round, matchup, rng.inner_mut())
-            .map_err(|e| JsError::new(&e))?;
-        match result {
-            Some(game) => {
-                serde_wasm_bindgen::to_value(&game).map_err(|e| JsError::new(&e.to_string()))
-            }
-            None => Ok(JsValue::UNDEFINED),
-        }
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Simulates a full round of the winners bracket.
@@ -312,12 +298,10 @@ impl WasmLeagueSeason {
         round: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<JsValue, JsError> {
-        let game = self
-            .inner
+    ) -> Result<CoreGame, JsError> {
+        self.inner
             .sim_winners_bracket_matchup(round, matchup, rng.inner_mut())
-            .map_err(|e| JsError::new(&e))?;
-        serde_wasm_bindgen::to_value(&game).map_err(|e| JsError::new(&e.to_string()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Simulates a single play of a winners bracket matchup. Returns game log
@@ -328,17 +312,10 @@ impl WasmLeagueSeason {
         round: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<JsValue, JsError> {
-        let result = self
-            .inner
+    ) -> Result<Option<CoreGame>, JsError> {
+        self.inner
             .sim_winners_bracket_play(round, matchup, rng.inner_mut())
-            .map_err(|e| JsError::new(&e))?;
-        match result {
-            Some(game) => {
-                serde_wasm_bindgen::to_value(&game).map_err(|e| JsError::new(&e.to_string()))
-            }
-            None => Ok(JsValue::UNDEFINED),
-        }
+            .map_err(|e| JsError::new(&e))
     }
 
     // ---------------------------------------------------------------
@@ -346,28 +323,28 @@ impl WasmLeagueSeason {
     // ---------------------------------------------------------------
 
     /// Returns the season weeks as a JSON array.
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, unchecked_return_type = "LeagueSeasonWeek[]")]
     pub fn weeks(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(self.inner.weeks())
             .map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// Returns the playoffs as a JSON object.
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, unchecked_return_type = "LeagueSeasonPlayoffs")]
     pub fn playoffs(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(self.inner.playoffs())
             .map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// Returns the overall standings as a JSON array of [teamId, record] pairs.
-    #[wasm_bindgen(getter)]
+    #[wasm_bindgen(getter, unchecked_return_type = "[number, LeagueTeamRecord][]")]
     pub fn standings(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner.standings())
             .map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// Returns the standings for a specific division as a JSON array.
-    #[wasm_bindgen(js_name = "divisionStandings")]
+    #[wasm_bindgen(js_name = "divisionStandings", unchecked_return_type = "[number, LeagueTeamRecord][]")]
     pub fn division_standings(
         &self,
         conf_index: usize,
@@ -381,7 +358,7 @@ impl WasmLeagueSeason {
     }
 
     /// Returns the standings for a specific conference as a JSON array.
-    #[wasm_bindgen(js_name = "conferenceStandings")]
+    #[wasm_bindgen(js_name = "conferenceStandings", unchecked_return_type = "[number, LeagueTeamRecord][]")]
     pub fn conference_standings(&self, conf_index: usize) -> Result<JsValue, JsError> {
         let standings = self
             .inner
@@ -392,32 +369,26 @@ impl WasmLeagueSeason {
 
     /// Returns a team's division record as a JSON object.
     #[wasm_bindgen(js_name = "divisionRecord")]
-    pub fn division_record(&self, team_id: usize) -> Result<JsValue, JsError> {
-        let record = self
-            .inner
+    pub fn division_record(&self, team_id: usize) -> Result<LeagueTeamRecord, JsError> {
+        self.inner
             .division_record(team_id)
-            .map_err(|e| JsError::new(&e))?;
-        serde_wasm_bindgen::to_value(&record).map_err(|e| JsError::new(&e.to_string()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Returns a team's conference record as a JSON object.
     #[wasm_bindgen(js_name = "conferenceRecord")]
-    pub fn conference_record(&self, team_id: usize) -> Result<JsValue, JsError> {
-        let record = self
-            .inner
+    pub fn conference_record(&self, team_id: usize) -> Result<LeagueTeamRecord, JsError> {
+        self.inner
             .conference_record(team_id)
-            .map_err(|e| JsError::new(&e))?;
-        serde_wasm_bindgen::to_value(&record).map_err(|e| JsError::new(&e.to_string()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Returns all matchups involving a team as a JSON object.
     #[wasm_bindgen(js_name = "teamMatchups")]
-    pub fn team_matchups(&self, id: usize) -> Result<JsValue, JsError> {
-        let matchups = self
-            .inner
+    pub fn team_matchups(&self, id: usize) -> Result<LeagueSeasonMatchups, JsError> {
+        self.inner
             .team_matchups(id)
-            .map_err(|e| JsError::new(&e))?;
-        serde_wasm_bindgen::to_value(&matchups).map_err(|e| JsError::new(&e.to_string()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Returns true if a team participated in the playoffs.
@@ -430,22 +401,18 @@ impl WasmLeagueSeason {
 
     /// Returns a team's playoff record as a JSON object.
     #[wasm_bindgen(js_name = "playoffRecord")]
-    pub fn playoff_record(&self, team_id: usize) -> Result<JsValue, JsError> {
-        let record = self
-            .inner
+    pub fn playoff_record(&self, team_id: usize) -> Result<LeagueTeamRecord, JsError> {
+        self.inner
             .playoff_record(team_id)
-            .map_err(|e| JsError::new(&e))?;
-        serde_wasm_bindgen::to_value(&record).map_err(|e| JsError::new(&e.to_string()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Returns the playoff picture as a JSON object.
     #[wasm_bindgen(js_name = "playoffPicture")]
-    pub fn playoff_picture(&self, num_teams: usize) -> Result<JsValue, JsError> {
-        let picture = self
-            .inner
+    pub fn playoff_picture(&self, num_teams: usize) -> Result<PlayoffPicture, JsError> {
+        self.inner
             .playoff_picture(num_teams)
-            .map_err(|e| JsError::new(&e))?;
-        serde_wasm_bindgen::to_value(&picture).map_err(|e| JsError::new(&e.to_string()))
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Returns true if a team made it to the championship.
@@ -465,7 +432,7 @@ impl WasmLeagueSeason {
     }
 
     /// Returns the season as a JSON-serializable object.
-    #[wasm_bindgen(js_name = "toJSON")]
+    #[wasm_bindgen(js_name = "toJSON", unchecked_return_type = "LeagueSeasonData")]
     pub fn to_json(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner)
             .map_err(|e| JsError::new(&e.to_string()))

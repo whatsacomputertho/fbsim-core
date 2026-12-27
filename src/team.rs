@@ -64,9 +64,8 @@ impl FootballTeamRaw {
 /// A `FootballTeam` represents a football team
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
 #[cfg_attr(feature = "wasm", derive(Tsify))]
-#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Default, Serialize)]
-#[serde(rename = "FootballTeamData")]
 pub struct FootballTeam {
     name: String,
     short_name: String,

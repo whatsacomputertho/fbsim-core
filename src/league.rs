@@ -69,8 +69,11 @@ impl LeagueRaw {
 /// the league as `LeagueTeam` objects. It also contains the season that is
 /// currently in-progress, and it contains a vector of past seasons
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
 pub struct League {
+    #[cfg_attr(feature = "wasm", tsify(type = "Map<number, LeagueTeam>"))]
     teams: BTreeMap<usize, LeagueTeam>,
     current_season: Option<LeagueSeason>,
     seasons: Vec<LeagueSeason>
