@@ -209,6 +209,17 @@ impl WasmLeagueSeason {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Checks whether `generatePlayoffs` would accept the options for the
+    /// season's teams and conferences, without generating anything.
+    ///
+    /// Returns the reason the options would be refused, or `undefined` if they
+    /// would be accepted. The state of the season is not checked, so options
+    /// can be checked before the season is played.
+    #[wasm_bindgen(js_name = "checkPlayoffOptions")]
+    pub fn check_playoff_options(&self, options: LeagueSeasonPlayoffOptions) -> Option<String> {
+        self.inner.check_playoff_options(&options).err()
+    }
+
     /// Generates the next playoff round (used for multi-round brackets).
     #[wasm_bindgen(js_name = "generateNextPlayoffRound")]
     pub fn generate_next_playoff_round(&mut self, rng: &mut WasmRng) -> Result<(), JsError> {
@@ -437,6 +448,15 @@ impl WasmLeagueSeason {
         serde_wasm_bindgen::to_value(&self.inner)
             .map_err(|e| JsError::new(&e.to_string()))
     }
+}
+
+/// Returns the default playoff options.
+///
+/// Any option left out of the options passed to `generatePlayoffs` or
+/// `checkPlayoffOptions` takes the value given here.
+#[wasm_bindgen(js_name = "defaultPlayoffOptions")]
+pub fn default_playoff_options() -> LeagueSeasonPlayoffOptions {
+    LeagueSeasonPlayoffOptions::default()
 }
 
 impl Default for WasmLeagueSeason {

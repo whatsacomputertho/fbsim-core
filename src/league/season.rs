@@ -364,20 +364,31 @@ impl LeagueSeasonScheduleOptions {
 ///
 /// Options for generating playoffs. Supports both single-bracket and
 /// multi-conference bracket modes.
+///
+/// Any option left out when deserializing takes its default (see
+/// `LeagueSeasonPlayoffOptions::default`), so `{ "num_playoff_teams": 4 }` is
+/// a complete set of options.
 #[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LeagueSeasonPlayoffOptions {
-    /// Total number of playoff teams (used when not using conference brackets)
+    /// Total number of playoff teams (used when not using conference brackets;
+    /// default: 2)
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub num_playoff_teams: usize,
     /// If true and the league has multiple conferences, use separate conference
-    /// brackets plus a winners bracket for conference champions
+    /// brackets plus a winners bracket for conference champions (default: false)
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub use_conference_brackets: bool,
     /// Number of playoff teams per conference (only used when
-    /// `use_conference_brackets` is true and the league has multiple conferences)
+    /// `use_conference_brackets` is true and the league has multiple conferences;
+    /// default: 2)
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub playoff_teams_per_conference: usize,
     /// If true, division winners are guaranteed playoff spots regardless of
-    /// record (only used when `use_conference_brackets` is true)
+    /// record (only used when `use_conference_brackets` is true; default: false)
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub division_winners_guaranteed: bool,
 }
 
@@ -2064,6 +2075,92 @@ impl LeagueSeason {
         Ok(false)
     }
 
+    /// Check whether `generate_playoffs` would accept the given playoff
+    /// options for the season's teams and conferences, without generating
+    /// anything
+    ///
+    /// The state of the season is not checked (the regular season need not be
+    /// complete, nor the playoffs unstarted), so options can be checked while
+    /// they are chosen, before the season is played. `generate_playoffs` runs
+    /// this check before it changes anything.
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
+    ///
+    /// let mut my_league_season = LeagueSeason::new();
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new());
+    /// }
+    ///
+    /// let mut options = LeagueSeasonPlayoffOptions::new();
+    /// options.num_playoff_teams = 4;
+    /// assert!(my_league_season.check_playoff_options(&options).is_ok());
+    ///
+    /// options.num_playoff_teams = 5;
+    /// let res = my_league_season.check_playoff_options(&options);
+    /// assert_eq!(res, Err(String::from("Cannot have more playoff teams (5) than season teams (4)")));
+    /// ```
+    pub fn check_playoff_options(&self, options: &LeagueSeasonPlayoffOptions) -> Result<(), String> {
+        // Conference brackets apply only when there are several conferences
+        if options.use_conference_brackets && self.conferences.len() > 1 {
+            let playoff_teams_per_conference = options.playoff_teams_per_conference;
+
+            // Each conference bracket needs at least 2 teams
+            if playoff_teams_per_conference < 2 {
+                return Err(format!(
+                    "Playoffs must have at least 2 teams per conference, got {}",
+                    playoff_teams_per_conference
+                ));
+            }
+
+            // Each conference must have an equal number of teams
+            let conf_sizes: Vec<usize> = self.conferences.iter()
+                .map(|c| c.num_teams())
+                .collect();
+            if let Some(&first) = conf_sizes.first() {
+                if conf_sizes.iter().any(|&s| s != first) {
+                    return Err(format!(
+                        "Conferences have unequal number of teams: {:?}",
+                        conf_sizes
+                    ));
+                }
+            }
+
+            // Each conference must have enough teams
+            for (conf_index, conference) in self.conferences.iter().enumerate() {
+                let conf_team_count = conference.num_teams();
+                if playoff_teams_per_conference > conf_team_count {
+                    let conf_name = if conference.name().is_empty() {
+                        format!("{}", conf_index + 1)
+                    } else {
+                        conference.name().to_string()
+                    };
+                    return Err(format!(
+                        "Cannot have {} playoff teams in conference {} which only has {} teams",
+                        playoff_teams_per_conference,
+                        conf_name,
+                        conf_team_count
+                    ));
+                }
+            }
+        } else {
+            let num_playoff_teams = options.num_playoff_teams;
+            if num_playoff_teams < 2 {
+                return Err(format!("Playoffs must have at least 2 teams, got {}", num_playoff_teams));
+            }
+            if num_playoff_teams > self.teams.len() {
+                return Err(format!(
+                    "Cannot have more playoff teams ({}) than season teams ({})",
+                    num_playoff_teams, self.teams.len()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Generate the playoffs
     ///
     /// ### Example (single bracket)
@@ -2152,48 +2249,23 @@ impl LeagueSeason {
             return Err(String::from("Cannot generate playoffs: Playoffs have already started"));
         }
 
+        // Ensure the options suit the season's teams and conferences
+        self.check_playoff_options(&options)?;
+
         // Determine whether to use conference brackets
         let use_conferences = options.use_conference_brackets && self.conferences.len() > 1;
 
-        // Reset the playoffs
-        self.playoffs = LeagueSeasonPlayoffs::new();
+        // Build the new playoffs apart from the season's, so that a failure
+        // leaves the season unchanged
+        let mut playoffs = LeagueSeasonPlayoffs::new();
 
         if use_conferences {
             // Multi-conference path
             let playoff_teams_per_conference = options.playoff_teams_per_conference;
             let division_winners_guaranteed = options.division_winners_guaranteed;
 
-            // Validate teams per conference
-            if playoff_teams_per_conference < 1 {
-                return Err("Playoffs must have at least 1 team per conference".to_string());
-            }
-
-            // Validate that each conference has an equal number of teams
-            let conf_sizes: Vec<usize> = self.conferences.iter()
-                .map(|c| c.num_teams())
-                .collect();
-            if let Some(&first) = conf_sizes.first() {
-                if conf_sizes.iter().any(|&s| s != first) {
-                    return Err(format!(
-                        "Conferences have unequal number of teams: {:?}",
-                        conf_sizes
-                    ));
-                }
-            }
-
             // Process each conference
             for (conf_index, conference) in self.conferences.iter().enumerate() {
-                // Validate that conference has enough teams
-                let conf_team_count = conference.num_teams();
-                if playoff_teams_per_conference > conf_team_count {
-                    return Err(format!(
-                        "Cannot have {} playoff teams in conference {} which only has {} teams",
-                        playoff_teams_per_conference,
-                        conference.name(),
-                        conf_team_count
-                    ));
-                }
-
                 // Get conference standings
                 let conf_standings = self.conference_standings(conf_index)?;
 
@@ -2244,23 +2316,12 @@ impl LeagueSeason {
                     let team = self.teams.get(&team_id)
                         .ok_or_else(|| format!("Team {} not found", team_id))?;
                     let short_name = team.short_name();
-                    self.playoffs.add_team(team_id, short_name, Some(conf_index))?;
+                    playoffs.add_team(team_id, short_name, Some(conf_index))?;
                 }
             }
         } else {
             // Single-bracket path
             let num_playoff_teams = options.num_playoff_teams;
-
-            // Validate the number of playoff teams
-            if num_playoff_teams < 2 {
-                return Err(format!("Playoffs must have at least 2 teams, got {}", num_playoff_teams));
-            }
-            if num_playoff_teams > self.teams.len() {
-                return Err(format!(
-                    "Cannot have more playoff teams ({}) than season teams ({})",
-                    num_playoff_teams, self.teams.len()
-                ));
-            }
 
             // Get the standings and select the top teams
             let standings = self.standings();
@@ -2279,12 +2340,13 @@ impl LeagueSeason {
                 let short_name = team.short_name();
 
                 // Add the team to the playoffs
-                self.playoffs.add_team(*team_id, short_name, None)?;
+                playoffs.add_team(*team_id, short_name, None)?;
             }
         }
 
-        // Generate the first round
-        self.playoffs.gen_next_playoff_round(rng)?;
+        // Generate the first round, then replace the season's playoffs
+        playoffs.gen_next_playoff_round(rng)?;
+        self.playoffs = playoffs;
         Ok(())
     }
 
@@ -3711,6 +3773,150 @@ impl LeagueSeason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    /// A season of 8 teams, with two conferences of the given sizes (each one
+    /// division), the first named "North" and the second unnamed
+    fn season_with_conferences(north: usize, other: usize) -> LeagueSeason {
+        let mut season = LeagueSeason::new();
+        for id in 0..(north + other) {
+            season.add_team(id, FootballTeam::new()).unwrap();
+        }
+        let mut north_conf = LeagueConference::with_name("North");
+        let mut north_div = LeagueDivision::with_name("East");
+        for id in 0..north {
+            north_div.add_team(id).unwrap();
+        }
+        north_conf.add_division(north_div).unwrap();
+        season.add_conference(north_conf).unwrap();
+
+        let mut other_conf = LeagueConference::new();
+        let mut other_div = LeagueDivision::new();
+        for id in north..(north + other) {
+            other_div.add_team(id).unwrap();
+        }
+        other_conf.add_division(other_div).unwrap();
+        season.add_conference(other_conf).unwrap();
+        season
+    }
+
+    fn conference_options(per_conference: usize) -> LeagueSeasonPlayoffOptions {
+        let mut options = LeagueSeasonPlayoffOptions::new();
+        options.use_conference_brackets = true;
+        options.playoff_teams_per_conference = per_conference;
+        options
+    }
+
+    #[test]
+    fn test_check_playoff_options_single_bracket() {
+        let season = season_with_conferences(4, 4);
+        let mut options = LeagueSeasonPlayoffOptions::new();
+
+        options.num_playoff_teams = 1;
+        assert_eq!(
+            season.check_playoff_options(&options),
+            Err(String::from("Playoffs must have at least 2 teams, got 1"))
+        );
+        options.num_playoff_teams = 9;
+        assert_eq!(
+            season.check_playoff_options(&options),
+            Err(String::from("Cannot have more playoff teams (9) than season teams (8)"))
+        );
+        options.num_playoff_teams = 8;
+        assert_eq!(season.check_playoff_options(&options), Ok(()));
+    }
+
+    #[test]
+    fn test_check_playoff_options_conference_brackets() {
+        let season = season_with_conferences(4, 4);
+
+        // The bracket builder needs 2 teams per conference, so the check does
+        assert_eq!(
+            season.check_playoff_options(&conference_options(1)),
+            Err(String::from("Playoffs must have at least 2 teams per conference, got 1"))
+        );
+        assert_eq!(season.check_playoff_options(&conference_options(4)), Ok(()));
+
+        // The per-conference count, not the single-bracket count, applies
+        let mut options = conference_options(2);
+        options.num_playoff_teams = 100;
+        assert_eq!(season.check_playoff_options(&options), Ok(()));
+
+        // A conference is named, or numbered from 1 if it has no name
+        let season = season_with_conferences(5, 5);
+        assert_eq!(
+            season.check_playoff_options(&conference_options(6)),
+            Err(String::from("Cannot have 6 playoff teams in conference North which only has 5 teams"))
+        );
+        let mut season = season_with_conferences(5, 5);
+        *season.conferences_mut()[0].name_mut() = String::new();
+        assert_eq!(
+            season.check_playoff_options(&conference_options(6)),
+            Err(String::from("Cannot have 6 playoff teams in conference 1 which only has 5 teams"))
+        );
+
+        let season = season_with_conferences(5, 3);
+        assert_eq!(
+            season.check_playoff_options(&conference_options(2)),
+            Err(String::from("Conferences have unequal number of teams: [5, 3]"))
+        );
+    }
+
+    #[test]
+    fn test_check_playoff_options_one_conference_uses_single_bracket() {
+        let mut season = LeagueSeason::new();
+        for id in 0..4 {
+            season.add_team(id, FootballTeam::new()).unwrap();
+        }
+        let mut conference = LeagueConference::with_name("Only");
+        let mut division = LeagueDivision::with_name("Only");
+        for id in 0..4 {
+            division.add_team(id).unwrap();
+        }
+        conference.add_division(division).unwrap();
+        season.add_conference(conference).unwrap();
+
+        // Conference brackets are ignored, so the per-conference count is too
+        let mut options = conference_options(1);
+        options.num_playoff_teams = 4;
+        assert_eq!(season.check_playoff_options(&options), Ok(()));
+        options.num_playoff_teams = 5;
+        assert!(season.check_playoff_options(&options).is_err());
+    }
+
+    #[test]
+    fn test_generate_playoffs_refusal_leaves_season_unchanged() {
+        let mut rng = StdRng::seed_from_u64(7);
+        let mut season = season_with_conferences(4, 4);
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        season.sim_regular_season(&mut rng).unwrap();
+
+        // 1 per conference used to pass the first check, add the teams, then
+        // fail in the bracket builder, leaving teams and no rounds
+        let res = season.generate_playoffs(conference_options(1), &mut rng);
+        assert_eq!(res, Err(String::from("Playoffs must have at least 2 teams per conference, got 1")));
+        assert_eq!(season.playoffs(), &LeagueSeasonPlayoffs::new());
+
+        // Valid options still generate afterwards
+        assert!(season.generate_playoffs(conference_options(2), &mut rng).is_ok());
+        assert_ne!(season.playoffs(), &LeagueSeasonPlayoffs::new());
+    }
+
+    #[test]
+    fn test_playoff_options_read_with_keys_left_out() {
+        let options: LeagueSeasonPlayoffOptions = serde_json::from_str("{}").unwrap();
+        assert_eq!(options, LeagueSeasonPlayoffOptions::default());
+
+        let options: LeagueSeasonPlayoffOptions =
+            serde_json::from_str(r#"{ "num_playoff_teams": 4 }"#).unwrap();
+        let expected = LeagueSeasonPlayoffOptions {
+            num_playoff_teams: 4,
+            ..LeagueSeasonPlayoffOptions::default()
+        };
+        assert_eq!(options, expected);
+    }
 
     #[test]
     fn test_schedule_options_read_with_keys_left_out() {
