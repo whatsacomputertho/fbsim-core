@@ -208,6 +208,36 @@ impl League {
         self.teams.get(&id)
     }
 
+    /// Get a league team as it was in the most recent season it played
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::League;
+    /// use fbsim_core::team::FootballTeam;
+    ///
+    /// // Create a league with two teams, the first in the current season
+    /// let mut my_league = League::new();
+    /// my_league.add_team();
+    /// my_league.add_team();
+    /// my_league.add_season().unwrap();
+    /// let team = FootballTeam::from_overalls("Cobras", "COB", 60, 60).unwrap();
+    /// my_league.add_season_team(0, team).unwrap();
+    ///
+    /// assert_eq!(my_league.latest_team(0).unwrap().name(), "Cobras");
+    /// assert!(my_league.latest_team(1).is_none());
+    /// ```
+    pub fn latest_team(&self, id: usize) -> Option<&FootballTeam> {
+        if !self.teams.contains_key(&id) {
+            return None;
+        }
+        self.current_season
+            .iter()
+            .chain(self.seasons.iter().rev())
+            .filter_map(|season| season.teams().get(&id).map(|team| (*season.year(), team)))
+            .max_by_key(|(year, _)| *year)
+            .map(|(_, team)| team)
+    }
+
     /// Borrows a season from a `League` identified by its year
     ///
     /// ### Example
@@ -882,5 +912,49 @@ impl League {
 
         // Return the matchups as a LeagueMatchups struct
         Ok(LeagueMatchups::new(matchups))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+    use crate::league::season::LeagueSeasonPlayoffOptions;
+
+    fn team(name: &str) -> FootballTeam {
+        FootballTeam::from_overalls(name, "TM", 60, 60).unwrap()
+    }
+
+    #[test]
+    fn test_latest_team() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut league = League::new();
+        for _ in 0..5 {
+            league.add_team();
+        }
+
+        // The first season: teams 0 to 3, played to the end
+        league.add_season().unwrap();
+        for id in 0..4 {
+            league.add_season_team(id, team(&format!("First {}", id))).unwrap();
+        }
+        league.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        league.sim(&mut rng).unwrap();
+        let season = league.current_season_mut().as_mut().unwrap();
+        season.generate_playoffs(LeagueSeasonPlayoffOptions::new(), &mut rng).unwrap();
+        season.sim_playoffs(&mut rng).unwrap();
+
+        // The current season: teams 0 and 1 only, team 0 renamed
+        league.add_season().unwrap();
+        league.add_season_team(0, team("Second 0")).unwrap();
+        league.add_season_team(1, team("Second 1")).unwrap();
+
+        // The current season wins for a team in it, the latest past season
+        // for one that is not, and a team that never played has none
+        assert_eq!(league.latest_team(0).unwrap().name(), "Second 0");
+        assert_eq!(league.latest_team(2).unwrap().name(), "First 2");
+        assert!(league.latest_team(4).is_none());
+        assert!(league.latest_team(9).is_none());
     }
 }

@@ -17,6 +17,7 @@ use crate::league::season::playoffs::picture::PlayoffPicture;
 use crate::league::season::playoffs::PlayoffTeamStatus;
 use crate::league::season::{LeagueSeason, LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions};
 use crate::league::League;
+use crate::team::FootballTeam;
 use crate::wasm::conference::WasmLeagueConference;
 use crate::wasm::rng::WasmRng;
 use crate::wasm::team::WasmFootballTeam;
@@ -86,6 +87,12 @@ impl WasmLeague {
     // ---------------------------------------------------------------
     // Season Management
     // ---------------------------------------------------------------
+
+    /// Returns a league team as it was in the most recent season it played
+    #[wasm_bindgen(js_name = "latestTeam")]
+    pub fn latest_team(&self, id: usize) -> Option<FootballTeam> {
+        self.inner.latest_team(id).cloned()
+    }
 
     /// Creates a new season (archives the current one if complete).
     #[wasm_bindgen(js_name = "addSeason")]
