@@ -12,7 +12,9 @@ use wasm_bindgen::prelude::*;
 use crate::game::play::Game as CoreGame;
 use crate::league::matchup::{LeagueMatchups, LeagueTeamRecord};
 use crate::league::season::matchup::LeagueSeasonMatchups;
-use crate::league::season::LeagueSeasonScheduleOptions;
+use crate::league::season::playoffs::picture::PlayoffPicture;
+use crate::league::season::playoffs::PlayoffTeamStatus;
+use crate::league::season::{LeagueSeason, LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions};
 use crate::league::League;
 use crate::wasm::conference::WasmLeagueConference;
 use crate::wasm::rng::WasmRng;
@@ -233,6 +235,224 @@ impl WasmLeague {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Simulates all remaining regular season weeks of the current season.
+    #[wasm_bindgen(js_name = "simRegularSeason")]
+    pub fn sim_regular_season(&mut self, rng: &mut WasmRng) -> Result<(), JsError> {
+        self.season_mut()?.sim_regular_season(rng.inner_mut()).map_err(|e| JsError::new(&e))
+    }
+
+    // ---------------------------------------------------------------
+    // Current Season Playoffs
+    // ---------------------------------------------------------------
+
+    /// Generates the current season's playoff bracket.
+    #[wasm_bindgen(js_name = "generatePlayoffs")]
+    pub fn generate_playoffs(
+        &mut self,
+        options: LeagueSeasonPlayoffOptions,
+        rng: &mut WasmRng,
+    ) -> Result<(), JsError> {
+        self.season_mut()?.generate_playoffs(options, rng.inner_mut()).map_err(|e| JsError::new(&e))
+    }
+
+    /// Checks whether `generatePlayoffs` would accept the options for the
+    /// current season's teams and conferences, without generating anything.
+    /// Returns the reason the options would be refused, or `undefined` if they
+    /// would be accepted.
+    #[wasm_bindgen(js_name = "checkPlayoffOptions")]
+    pub fn check_playoff_options(
+        &self,
+        options: LeagueSeasonPlayoffOptions,
+    ) -> Result<Option<String>, JsError> {
+        Ok(self.season()?.check_playoff_options(&options).err())
+    }
+
+    /// Generates the next round of the current season's playoffs.
+    #[wasm_bindgen(js_name = "generateNextPlayoffRound")]
+    pub fn generate_next_playoff_round(&mut self, rng: &mut WasmRng) -> Result<(), JsError> {
+        self.season_mut()?.generate_next_playoff_round(rng.inner_mut()).map_err(|e| JsError::new(&e))
+    }
+
+    /// Simulates all of the current season's remaining playoffs.
+    #[wasm_bindgen(js_name = "simPlayoffs")]
+    pub fn sim_playoffs(&mut self, rng: &mut WasmRng) -> Result<(), JsError> {
+        self.season_mut()?.sim_playoffs(rng.inner_mut()).map_err(|e| JsError::new(&e))
+    }
+
+    /// Simulates a playoff round of the current season across all
+    /// conference brackets.
+    #[wasm_bindgen(js_name = "simPlayoffRound")]
+    pub fn sim_playoff_round(&mut self, round: usize, rng: &mut WasmRng) -> Result<(), JsError> {
+        self.season_mut()?.sim_playoff_round(round, rng.inner_mut()).map_err(|e| JsError::new(&e))
+    }
+
+    /// Simulates a round of one of the current season's conference brackets.
+    #[wasm_bindgen(js_name = "simPlayoffConferenceRound")]
+    pub fn sim_playoff_conference_round(
+        &mut self,
+        conference: usize,
+        round: usize,
+        rng: &mut WasmRng,
+    ) -> Result<(), JsError> {
+        self.season_mut()?
+            .sim_playoff_conference_round(conference, round, rng.inner_mut())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Simulates a playoff matchup of the current season to completion.
+    /// Returns the game log.
+    #[wasm_bindgen(js_name = "simPlayoffMatchup")]
+    pub fn sim_playoff_matchup(
+        &mut self,
+        conference: usize,
+        round: usize,
+        matchup: usize,
+        rng: &mut WasmRng,
+    ) -> Result<CoreGame, JsError> {
+        self.season_mut()?
+            .sim_playoff_matchup(conference, round, matchup, rng.inner_mut())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Simulates a play of a playoff matchup of the current season. Returns
+    /// the game log if the game finished on this play, or `undefined` if it
+    /// is still in progress.
+    #[wasm_bindgen(js_name = "simPlayoffPlay")]
+    pub fn sim_playoff_play(
+        &mut self,
+        conference: usize,
+        round: usize,
+        matchup: usize,
+        rng: &mut WasmRng,
+    ) -> Result<Option<CoreGame>, JsError> {
+        self.season_mut()?
+            .sim_playoff_play(conference, round, matchup, rng.inner_mut())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Simulates a round of the current season's winners bracket.
+    #[wasm_bindgen(js_name = "simWinnersBracketRound")]
+    pub fn sim_winners_bracket_round(&mut self, round: usize, rng: &mut WasmRng) -> Result<(), JsError> {
+        self.season_mut()?.sim_winners_bracket_round(round, rng.inner_mut()).map_err(|e| JsError::new(&e))
+    }
+
+    /// Simulates a winners bracket matchup of the current season to
+    /// completion. Returns the game log.
+    #[wasm_bindgen(js_name = "simWinnersBracketMatchup")]
+    pub fn sim_winners_bracket_matchup(
+        &mut self,
+        round: usize,
+        matchup: usize,
+        rng: &mut WasmRng,
+    ) -> Result<CoreGame, JsError> {
+        self.season_mut()?
+            .sim_winners_bracket_matchup(round, matchup, rng.inner_mut())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Simulates a play of a winners bracket matchup of the current season.
+    /// Returns the game log if the game finished on this play, or `undefined`
+    /// if it is still in progress.
+    #[wasm_bindgen(js_name = "simWinnersBracketPlay")]
+    pub fn sim_winners_bracket_play(
+        &mut self,
+        round: usize,
+        matchup: usize,
+        rng: &mut WasmRng,
+    ) -> Result<Option<CoreGame>, JsError> {
+        self.season_mut()?
+            .sim_winners_bracket_play(round, matchup, rng.inner_mut())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    // ---------------------------------------------------------------
+    // Current Season Queries
+    // ---------------------------------------------------------------
+
+    /// Returns the current season's overall standings as [teamId, record]
+    /// pairs.
+    #[wasm_bindgen(unchecked_return_type = "[number, LeagueTeamRecord][]")]
+    pub fn standings(&self) -> Result<JsValue, JsError> {
+        serde_wasm_bindgen::to_value(&self.season()?.standings())
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// Returns the current season's standings for a division.
+    #[wasm_bindgen(js_name = "divisionStandings", unchecked_return_type = "[number, LeagueTeamRecord][]")]
+    pub fn division_standings(&self, conf_index: usize, div_id: usize) -> Result<JsValue, JsError> {
+        let standings = self
+            .season()?
+            .division_standings(conf_index, div_id)
+            .map_err(|e| JsError::new(&e))?;
+        serde_wasm_bindgen::to_value(&standings).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// Returns the current season's standings for a conference.
+    #[wasm_bindgen(js_name = "conferenceStandings", unchecked_return_type = "[number, LeagueTeamRecord][]")]
+    pub fn conference_standings(&self, conf_index: usize) -> Result<JsValue, JsError> {
+        let standings = self
+            .season()?
+            .conference_standings(conf_index)
+            .map_err(|e| JsError::new(&e))?;
+        serde_wasm_bindgen::to_value(&standings).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// Returns a team's division record in the current season.
+    #[wasm_bindgen(js_name = "divisionRecord")]
+    pub fn division_record(&self, team_id: usize) -> Result<LeagueTeamRecord, JsError> {
+        self.season()?.division_record(team_id).map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns a team's conference record in the current season.
+    #[wasm_bindgen(js_name = "conferenceRecord")]
+    pub fn conference_record(&self, team_id: usize) -> Result<LeagueTeamRecord, JsError> {
+        self.season()?.conference_record(team_id).map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns the current season's playoff picture for the playoff options.
+    #[wasm_bindgen(js_name = "playoffPicture")]
+    pub fn playoff_picture(&self, options: LeagueSeasonPlayoffOptions) -> Result<PlayoffPicture, JsError> {
+        self.season()?.playoff_picture(&options).map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns true if a team is in the current season's playoffs.
+    #[wasm_bindgen(js_name = "teamInPlayoffs")]
+    pub fn team_in_playoffs(&self, team_id: usize) -> Result<bool, JsError> {
+        self.season()?.team_in_playoffs(team_id).map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns a team's playoff record in the current season (see
+    /// `teamPlayoffRecord` for all seasons).
+    #[wasm_bindgen(js_name = "playoffRecord")]
+    pub fn playoff_record(&self, team_id: usize) -> Result<LeagueTeamRecord, JsError> {
+        self.season()?.playoff_record(team_id).map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns where a team stands in the current season's playoffs.
+    #[wasm_bindgen(js_name = "teamPlayoffStatus")]
+    pub fn team_playoff_status(&self, team_id: usize) -> Result<PlayoffTeamStatus, JsError> {
+        self.season()?.team_playoff_status(team_id).map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns the number of rounds the current season's playoffs will have,
+    /// generated or not.
+    #[wasm_bindgen(js_name = "playoffRounds")]
+    pub fn playoff_rounds(&self) -> Result<usize, JsError> {
+        Ok(self.season()?.playoffs().num_rounds())
+    }
+
+    /// Returns true if a team is in the current season's championship.
+    #[wasm_bindgen(js_name = "teamInChampionship")]
+    pub fn team_in_championship(&self, team_id: usize) -> Result<bool, JsError> {
+        self.season()?.team_in_championship(team_id).map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns true if a team won the current season's championship.
+    #[wasm_bindgen(js_name = "teamWonChampionship")]
+    pub fn team_won_championship(&self, team_id: usize) -> Result<bool, JsError> {
+        self.season()?.team_won_championship(team_id).map_err(|e| JsError::new(&e))
+    }
+
     // ---------------------------------------------------------------
     // Cross-Season Queries
     // ---------------------------------------------------------------
@@ -289,6 +509,22 @@ impl Default for WasmLeague {
 }
 
 impl WasmLeague {
+    /// The current season, for the calls on it
+    fn season(&self) -> Result<&LeagueSeason, JsError> {
+        self.inner
+            .current_season()
+            .as_ref()
+            .ok_or_else(|| JsError::new("No current season"))
+    }
+
+    /// The current season, for the calls that change it
+    fn season_mut(&mut self) -> Result<&mut LeagueSeason, JsError> {
+        self.inner
+            .current_season_mut()
+            .as_mut()
+            .ok_or_else(|| JsError::new("No current season"))
+    }
+
     /// Returns a reference to the inner `League`.
     pub fn inner(&self) -> &League {
         &self.inner
