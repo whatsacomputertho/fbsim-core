@@ -418,11 +418,14 @@ impl WasmLeagueSeason {
             .map_err(|e| JsError::new(&e))
     }
 
-    /// Returns the playoff picture as a JSON object.
+    /// Returns the current playoff picture given the playoff options
     #[wasm_bindgen(js_name = "playoffPicture")]
-    pub fn playoff_picture(&self, num_teams: usize) -> Result<PlayoffPicture, JsError> {
+    pub fn playoff_picture(
+        &self,
+        options: LeagueSeasonPlayoffOptions,
+    ) -> Result<PlayoffPicture, JsError> {
         self.inner
-            .playoff_picture(num_teams)
+            .playoff_picture(&options)
             .map_err(|e| JsError::new(&e))
     }
 

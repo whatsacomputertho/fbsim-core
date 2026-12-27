@@ -1922,38 +1922,34 @@ impl LeagueSeason {
         Ok(record)
     }
 
-    /// Generate the current playoff picture for the season
-    ///
-    /// ### Arguments
-    /// * `num_playoff_teams` - Number of teams that will make the playoffs
-    ///
-    /// ### Returns
-    /// * `Ok(PlayoffPicture)` - The current playoff picture
-    /// * `Err(String)` - If the season hasn't started or parameters are invalid
+    /// Generates the current playoff picture for the season
     ///
     /// ### Example
     /// ```
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     ///
     /// // Create a new season with 4 teams
     /// let mut my_league_season = LeagueSeason::new();
-    /// my_league_season.add_team(0, FootballTeam::new());
-    /// my_league_season.add_team(1, FootballTeam::new());
-    /// my_league_season.add_team(2, FootballTeam::new());
-    /// my_league_season.add_team(3, FootballTeam::new());
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new());
+    /// }
     ///
     /// // Generate the season schedule
     /// let mut rng = rand::thread_rng();
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = my_league_season.playoff_picture(2);
-    /// assert!(picture.is_ok());
+    /// let mut options = LeagueSeasonPlayoffOptions::new();
+    /// options.num_playoff_teams = 2;
+    /// let picture = my_league_season.playoff_picture(&options).unwrap();
+    /// assert!(!picture.by_conference());
+    /// assert_eq!(picture.num_playoff_teams(), 2);
     /// ```
-    pub fn playoff_picture(&self, num_playoff_teams: usize) -> Result<playoffs::picture::PlayoffPicture, String> {
-        PlayoffPicture::from_season(self, num_playoff_teams, None)
+    pub fn playoff_picture(&self, options: &LeagueSeasonPlayoffOptions) -> Result<playoffs::picture::PlayoffPicture, String> {
+        PlayoffPicture::from_season(self, options)
     }
 
     /// Determine of a team participated in the playoffs
@@ -2073,6 +2069,64 @@ impl LeagueSeason {
             }
         }
         Ok(false)
+    }
+
+    /// For a conference, get the indices of that conference's playoff teams
+    fn conference_playoff_seeds(
+        &self,
+        conf_index: usize,
+        playoff_teams_per_conference: usize,
+        division_winners_guaranteed: bool,
+    ) -> Result<Vec<usize>, String> {
+        let conference = self.conferences.get(conf_index)
+            .ok_or_else(|| format!("Conference {} not found", conf_index))?;
+
+        // Get conference standings
+        let conf_standings = self.conference_standings(conf_index)?;
+
+        // Determine division winners if guaranteed spots
+        let mut division_winners: Vec<usize> = Vec::new();
+        if division_winners_guaranteed {
+            for (div_id, _) in conference.divisions().iter().enumerate() {
+                let div_standings = self.division_standings(conf_index, div_id)?;
+                if let Some((winner_id, _)) = div_standings.first() {
+                    division_winners.push(*winner_id);
+                }
+            }
+        }
+
+        // Build playoff teams for this conference
+        let mut conf_playoff_teams: Vec<usize> = Vec::new();
+
+        // First, add division winners (in order of their conference standing)
+        let mut sorted_div_winners: Vec<(usize, usize)> = division_winners
+            .iter()
+            .filter_map(|&winner_id| {
+                conf_standings
+                    .iter()
+                    .position(|(id, _)| *id == winner_id)
+                    .map(|pos| (pos, winner_id))
+            })
+            .collect();
+        sorted_div_winners.sort_by_key(|(pos, _)| *pos);
+
+        for (_, winner_id) in sorted_div_winners {
+            if conf_playoff_teams.len() < playoff_teams_per_conference {
+                conf_playoff_teams.push(winner_id);
+            }
+        }
+
+        // Fill remaining spots with wild cards (best records not already in)
+        for (team_id, _record) in conf_standings.iter() {
+            if conf_playoff_teams.len() >= playoff_teams_per_conference {
+                break;
+            }
+            if !conf_playoff_teams.contains(team_id) {
+                conf_playoff_teams.push(*team_id);
+            }
+        }
+
+        Ok(conf_playoff_teams)
     }
 
     /// Check whether `generate_playoffs` would accept the given playoff
@@ -2265,51 +2319,13 @@ impl LeagueSeason {
             let division_winners_guaranteed = options.division_winners_guaranteed;
 
             // Process each conference
-            for (conf_index, conference) in self.conferences.iter().enumerate() {
-                // Get conference standings
-                let conf_standings = self.conference_standings(conf_index)?;
-
-                // Determine division winners if guaranteed spots
-                let mut division_winners: Vec<usize> = Vec::new();
-                if division_winners_guaranteed {
-                    for (div_id, _) in conference.divisions().iter().enumerate() {
-                        let div_standings = self.division_standings(conf_index, div_id)?;
-                        if let Some((winner_id, _)) = div_standings.first() {
-                            division_winners.push(*winner_id);
-                        }
-                    }
-                }
-
-                // Build playoff teams for this conference
-                let mut conf_playoff_teams: Vec<usize> = Vec::new();
-
-                // First, add division winners (in order of their conference standing)
-                let mut sorted_div_winners: Vec<(usize, usize)> = division_winners
-                    .iter()
-                    .filter_map(|&winner_id| {
-                        conf_standings
-                            .iter()
-                            .position(|(id, _)| *id == winner_id)
-                            .map(|pos| (pos, winner_id))
-                    })
-                    .collect();
-                sorted_div_winners.sort_by_key(|(pos, _)| *pos);
-
-                for (_, winner_id) in sorted_div_winners {
-                    if conf_playoff_teams.len() < playoff_teams_per_conference {
-                        conf_playoff_teams.push(winner_id);
-                    }
-                }
-
-                // Fill remaining spots with wild cards (best records not already in)
-                for (team_id, _record) in conf_standings.iter() {
-                    if conf_playoff_teams.len() >= playoff_teams_per_conference {
-                        break;
-                    }
-                    if !conf_playoff_teams.contains(team_id) {
-                        conf_playoff_teams.push(*team_id);
-                    }
-                }
+            for conf_index in 0..self.conferences.len() {
+                // Seed the conference's playoff teams
+                let conf_playoff_teams = self.conference_playoff_seeds(
+                    conf_index,
+                    playoff_teams_per_conference,
+                    division_winners_guaranteed
+                )?;
 
                 // Add teams to conference bracket
                 for team_id in conf_playoff_teams {

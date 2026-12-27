@@ -8,7 +8,7 @@ use rocket_okapi::okapi::schemars::JsonSchema;
 use serde::{Serialize, Deserialize};
 
 use crate::league::matchup::LeagueTeamRecord;
-use crate::league::season::LeagueSeason;
+use crate::league::season::{LeagueSeason, LeagueSeasonPlayoffOptions};
 
 /// # `PlayoffStatus` enum
 ///
@@ -20,6 +20,8 @@ use crate::league::season::LeagueSeason;
 pub enum PlayoffStatus {
     /// Team has clinched the #1 seed
     ClinchedTopSeed,
+    /// Team has clinched its division, and with it a playoff berth
+    ClinchedDivision { current_seed: usize },
     /// Team has clinched a playoff berth (with current seed)
     ClinchedPlayoffs { current_seed: usize },
     /// Team is currently in playoff position but hasn't clinched
@@ -46,6 +48,9 @@ pub struct PlayoffPictureEntry {
     remaining_games: usize,
     #[cfg_attr(feature = "wasm", tsify(optional))]
     magic_number: Option<usize>,
+    #[serde(default)]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    conference: Option<usize>,
 }
 
 impl PlayoffPictureEntry {
@@ -154,6 +159,20 @@ impl PlayoffPictureEntry {
         self.magic_number
     }
 
+    /// Get the index of the team's conference in the season's conferences,
+    /// if it is in one
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::season::playoffs::picture::PlayoffPictureEntry;
+    ///
+    /// let my_playoff_picture_entry = PlayoffPictureEntry::new();
+    /// assert!(my_playoff_picture_entry.conference().is_none());
+    /// ```
+    pub fn conference(&self) -> Option<usize> {
+        self.conference
+    }
+
     /// Check if the team has clinched a playoff spot
     ///
     /// ### Example
@@ -166,7 +185,9 @@ impl PlayoffPictureEntry {
     pub fn is_clinched(&self) -> bool {
         matches!(
             self.status,
-            PlayoffStatus::ClinchedTopSeed | PlayoffStatus::ClinchedPlayoffs { .. }
+            PlayoffStatus::ClinchedTopSeed
+                | PlayoffStatus::ClinchedDivision { .. }
+                | PlayoffStatus::ClinchedPlayoffs { .. }
         )
     }
 
@@ -238,26 +259,6 @@ impl RecordBounds {
     }
 }
 
-/// # `PlayoffPictureOptions` struct
-///
-/// Options for configuring how the playoff picture is generated
-#[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
-#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
-#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
-#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
-pub struct PlayoffPictureOptions {
-    /// If `Some(true)`, force conference-based playoff picture.
-    /// If `Some(false)`, force flat (non-conference) playoff picture.
-    /// If `None`, auto-detect: use conferences if the season has multiple conferences.
-    #[cfg_attr(feature = "wasm", tsify(optional))]
-    pub by_conference: Option<bool>,
-    /// If true, division winners are guaranteed a playoff berth (conference mode only;
-    /// default: false)
-    #[serde(default)]
-    #[cfg_attr(feature = "wasm", tsify(optional))]
-    pub division_winners_guaranteed: bool,
-}
-
 /// # `PlayoffPicture` struct
 ///
 /// Represents the complete playoff picture for a season, showing the
@@ -270,69 +271,68 @@ pub struct PlayoffPicture {
     num_playoff_teams: usize,
     entries: Vec<PlayoffPictureEntry>,
     games_remaining_in_season: usize,
+    by_conference: bool,
 }
 
 impl PlayoffPicture {
-    /// Create a playoff picture from a season
-    ///
-    /// When the season has multiple conferences, the playoff picture is organized
-    /// by conference by default (with `num_playoff_teams` interpreted as the number
-    /// of playoff teams *per conference*). This behavior can be overridden via
-    /// `PlayoffPictureOptions`.
+    /// Create the playoff picture for the playoffs the given options would
+    /// generate
     ///
     /// ### Arguments
     /// * `season` - The league season to analyze
-    /// * `num_playoff_teams` - Number of teams that make the playoffs. In conference
-    ///   mode this is the number of teams *per conference*.
-    /// * `options` - Optional configuration; pass `None` for defaults
+    /// * `options` - The options the playoffs will be generated with
     ///
     /// ### Returns
     /// * `Ok(PlayoffPicture)` - The current playoff picture
-    /// * `Err(String)` - If the season hasn't started or parameters are invalid
+    /// * `Err(String)` - If the season hasn't started or the options are invalid
     ///
     /// ### Example
     /// ```
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
     /// let mut my_league_season = LeagueSeason::new();
-    /// my_league_season.add_team(0, FootballTeam::new());
-    /// my_league_season.add_team(1, FootballTeam::new());
-    /// my_league_season.add_team(2, FootballTeam::new());
-    /// my_league_season.add_team(3, FootballTeam::new());
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new());
+    /// }
     ///
     /// // Generate the season schedule
     /// let mut rng = rand::thread_rng();
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None);
+    /// let mut options = LeagueSeasonPlayoffOptions::new();
+    /// options.num_playoff_teams = 2;
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &options);
     /// assert!(picture.is_ok());
+    ///
+    /// // More playoff teams than season teams are refused
+    /// options.num_playoff_teams = 5;
+    /// assert!(PlayoffPicture::from_season(&my_league_season, &options).is_err());
     /// ```
     pub fn from_season(
         season: &LeagueSeason,
-        num_playoff_teams: usize,
-        options: Option<PlayoffPictureOptions>,
+        options: &LeagueSeasonPlayoffOptions,
     ) -> Result<Self, String> {
-        let opts = options.unwrap_or_default();
-
-        let use_conferences = match opts.by_conference {
-            Some(v) => v,
-            None => season.conferences().len() > 1,
-        };
-
-        if use_conferences {
+        season.check_playoff_options(options)?;
+        if options.use_conference_brackets && season.conferences().len() > 1 {
             Self::conference_playoff_picture(
                 season,
-                num_playoff_teams,
-                opts.division_winners_guaranteed,
+                options.playoff_teams_per_conference,
+                options.division_winners_guaranteed,
             )
         } else {
-            Self::non_conference_playoff_picture(season, num_playoff_teams)
+            Self::non_conference_playoff_picture(season, options.num_playoff_teams)
         }
+    }
+
+    /// The index of a team's conference in the season's conferences
+    fn conference_of(season: &LeagueSeason, team_id: usize) -> Option<usize> {
+        season.conferences().iter().position(|c| c.contains_team(team_id))
     }
 
     /// Build a playoff picture using overall league standings (no conference separation)
@@ -399,7 +399,7 @@ impl PlayoffPicture {
             let games_back = if in_playoff_position {
                 0.0
             } else {
-                Self::compute_games_back(&standings, position, num_playoff_teams)
+                Self::games_back_from(&standings[num_playoff_teams - 1].1, record)
             };
 
             // Determine status
@@ -425,6 +425,7 @@ impl PlayoffPicture {
                 games_back,
                 remaining_games: remaining,
                 magic_number,
+                conference: Self::conference_of(season, *team_id),
             });
         }
 
@@ -432,6 +433,7 @@ impl PlayoffPicture {
             num_playoff_teams,
             entries,
             games_remaining_in_season,
+            by_conference: false,
         })
     }
 
@@ -495,39 +497,24 @@ impl PlayoffPicture {
             let conference = season.conferences().get(conf_index)
                 .ok_or_else(|| format!("Conference {} not found", conf_index))?;
 
-            // Get conference standings
+            // Seed the conference as generate_playoffs would now
             let conf_standings = season.conference_standings(conf_index)?;
+            let seeds = season.conference_playoff_seeds(
+                conf_index,
+                playoff_teams_per_conference,
+                division_winners_guaranteed,
+            )?;
 
-            // Determine division winners
-            let mut division_winners: Vec<usize> = Vec::new();
-            if division_winners_guaranteed {
-                for (div_id, _) in conference.divisions().iter().enumerate() {
-                    let div_standings = season.division_standings(conf_index, div_id)?;
-                    if let Some((winner_id, _)) = div_standings.first() {
-                        division_winners.push(*winner_id);
-                    }
-                }
-            }
-
-            // Determine playoff teams for this conference
-            let mut conf_playoff_teams: Vec<usize> = Vec::new();
-
-            // First, add all division winners (if guaranteed)
-            for &winner in &division_winners {
-                if conf_playoff_teams.len() < playoff_teams_per_conference {
-                    conf_playoff_teams.push(winner);
-                }
-            }
-
-            // Fill remaining spots with wild cards (best records not already in)
-            for (team_id, _record) in conf_standings.iter() {
-                if conf_playoff_teams.len() >= playoff_teams_per_conference {
-                    break;
-                }
-                if !conf_playoff_teams.contains(team_id) {
-                    conf_playoff_teams.push(*team_id);
-                }
-            }
+            // The seeded teams in seed order, then the rest in standings order
+            let mut ordered: Vec<&(usize, LeagueTeamRecord)> = seeds
+                .iter()
+                .filter_map(|id| conf_standings.iter().find(|(t, _)| t == id))
+                .collect();
+            ordered.extend(conf_standings.iter().filter(|(t, _)| !seeds.contains(t)));
+            let cutoff_record = seeds
+                .last()
+                .and_then(|id| conf_standings.iter().find(|(t, _)| t == id))
+                .map(|(_, record)| record);
 
             // Compute record bounds for conference teams
             let bounds: Vec<RecordBounds> = conf_standings
@@ -538,8 +525,19 @@ impl PlayoffPicture {
                 })
                 .collect();
 
+            // The teams of each division, and whether every division winner
+            // is sure of a berth
+            let divisions: Vec<Vec<usize>> = conference
+                .divisions()
+                .iter()
+                .map(|d| d.teams().clone())
+                .filter(|teams| !teams.is_empty())
+                .collect();
+            let division_berths = division_winners_guaranteed
+                && divisions.len() <= playoff_teams_per_conference;
+
             // Build entries for each team in the conference
-            for (position, (team_id, record)) in conf_standings.iter().enumerate() {
+            for (position, (team_id, record)) in ordered.into_iter().enumerate() {
                 let team_name = season
                     .teams()
                     .get(team_id)
@@ -547,23 +545,33 @@ impl PlayoffPicture {
                     .unwrap_or_else(|| format!("Team {}", team_id));
 
                 let remaining = *team_remaining_games.get(team_id).unwrap_or(&0);
-                let in_playoff_position = position < playoff_teams_per_conference;
-                let is_division_winner = division_winners.contains(team_id);
+                let in_playoff_position = seeds.contains(team_id);
 
                 // Calculate games back (within conference)
-                let games_back = if in_playoff_position {
-                    0.0
-                } else {
-                    Self::compute_games_back(&conf_standings, position, playoff_teams_per_conference)
+                let games_back = match cutoff_record {
+                    Some(cutoff) if !in_playoff_position => Self::games_back_from(cutoff, record),
+                    _ => 0.0,
                 };
 
                 // Determine status (within conference context)
-                let status = Self::compute_status(
-                    *team_id,
-                    position,
-                    &bounds,
-                    playoff_teams_per_conference,
-                );
+                let status = if division_winners_guaranteed {
+                    Self::compute_status_with_division_winners(
+                        *team_id,
+                        position,
+                        in_playoff_position,
+                        &bounds,
+                        &divisions,
+                        division_berths,
+                        playoff_teams_per_conference,
+                    )
+                } else {
+                    Self::compute_status(
+                        *team_id,
+                        position,
+                        &bounds,
+                        playoff_teams_per_conference,
+                    )
+                };
 
                 // Calculate magic number
                 let magic_number = if matches!(status, PlayoffStatus::Eliminated) {
@@ -572,25 +580,15 @@ impl PlayoffPicture {
                     Self::compute_magic_number(*team_id, &bounds, playoff_teams_per_conference)
                 };
 
-                // Adjust status based on division winner guarantee
-                let final_status = if is_division_winner && division_winners_guaranteed {
-                    // Division winners get special consideration
-                    match &status {
-                        PlayoffStatus::Eliminated => status, // Can't be eliminated if div winner guaranteed
-                        _ => status,
-                    }
-                } else {
-                    status
-                };
-
                 all_entries.push(PlayoffPictureEntry {
                     team_id: *team_id,
                     team_name,
                     current_record: record.clone(),
-                    status: final_status,
+                    status,
                     games_back,
                     remaining_games: remaining,
                     magic_number,
+                    conference: Some(conf_index),
                 });
             }
         }
@@ -599,24 +597,124 @@ impl PlayoffPicture {
             num_playoff_teams: total_playoff_teams,
             entries: all_entries,
             games_remaining_in_season,
+            by_conference: true,
         })
     }
 
-    /// Compute how many games a team is behind the playoff cutoff
-    fn compute_games_back(
-        standings: &[(usize, LeagueTeamRecord)],
+    /// Compute a team's playoff status when division winners are guaranteed
+    /// a berth
+    #[allow(clippy::too_many_arguments)]
+    fn compute_status_with_division_winners(
+        team_id: usize,
         position: usize,
+        in_playoff_position: bool,
+        bounds: &[RecordBounds],
+        divisions: &[Vec<usize>],
+        division_berths: bool,
         num_playoff_teams: usize,
-    ) -> f64 {
-        if position < num_playoff_teams || num_playoff_teams == 0 {
-            return 0.0;
+    ) -> PlayoffStatus {
+        let current_seed = position + 1;
+
+        // Best case: this team wins out, every other team loses out
+        let best = Self::scenario_seeds(bounds, divisions, num_playoff_teams, |b| {
+            if b.team_id == team_id {
+                (b.max_possible_wins, b.max_possible_win_pct)
+            } else {
+                (b.min_possible_wins, b.min_possible_win_pct)
+            }
+        });
+        if !best.contains(&team_id) {
+            return PlayoffStatus::Eliminated;
         }
 
-        // Get the last playoff team's record
-        let cutoff_idx = num_playoff_teams - 1;
-        let (_, cutoff_record) = &standings[cutoff_idx];
-        let (_, team_record) = &standings[position];
+        if !in_playoff_position {
+            return PlayoffStatus::InTheHunt;
+        }
 
+        // Clinched the top seed: no team in the conference can pass it
+        if position == 0 && Self::has_clinched_top_seed(team_id, bounds) {
+            return PlayoffStatus::ClinchedTopSeed;
+        }
+
+        // Clinched the division: no team in its division can pass it
+        if division_berths {
+            let division_bounds: Vec<RecordBounds> = divisions
+                .iter()
+                .find(|teams| teams.contains(&team_id))
+                .map(|teams| {
+                    bounds.iter().filter(|b| teams.contains(&b.team_id)).cloned().collect()
+                })
+                .unwrap_or_default();
+            if Self::has_clinched_top_seed(team_id, &division_bounds) {
+                return PlayoffStatus::ClinchedDivision { current_seed };
+            }
+        }
+
+        // Worst case: this team loses out, every other team wins out
+        let worst = Self::scenario_seeds(bounds, divisions, num_playoff_teams, |b| {
+            if b.team_id == team_id {
+                (b.min_possible_wins, b.min_possible_win_pct)
+            } else {
+                (b.max_possible_wins, b.max_possible_win_pct)
+            }
+        });
+        if worst.contains(&team_id) {
+            return PlayoffStatus::ClinchedPlayoffs { current_seed };
+        }
+
+        PlayoffStatus::InPlayoffPosition { current_seed }
+    }
+
+    /// Seed a conference from hypothetical final records
+    fn scenario_seeds(
+        bounds: &[RecordBounds],
+        divisions: &[Vec<usize>],
+        num_playoff_teams: usize,
+        finals: impl Fn(&RecordBounds) -> (usize, f64),
+    ) -> Vec<usize> {
+        // Rank the teams by their hypothetical final records
+        let mut ranked: Vec<(usize, usize, f64)> = bounds
+            .iter()
+            .map(|b| {
+                let (wins, pct) = finals(b);
+                (b.team_id, wins, pct)
+            })
+            .collect();
+        ranked.sort_by(|a, b| {
+            if Self::would_finish_ahead(a.1, a.2, a.0, b.1, b.2, b.0) {
+                std::cmp::Ordering::Less
+            } else if Self::would_finish_ahead(b.1, b.2, b.0, a.1, a.2, a.0) {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        });
+        let ranked: Vec<usize> = ranked.into_iter().map(|(id, _, _)| id).collect();
+
+        // Division winners first, in ranked order, then the best of the rest
+        let winners: Vec<usize> = divisions
+            .iter()
+            .filter_map(|teams| ranked.iter().copied().find(|id| teams.contains(id)))
+            .collect();
+        let mut seeds: Vec<usize> = ranked
+            .iter()
+            .copied()
+            .filter(|id| winners.contains(id))
+            .take(num_playoff_teams)
+            .collect();
+        for id in ranked {
+            if seeds.len() >= num_playoff_teams {
+                break;
+            }
+            if !seeds.contains(&id) {
+                seeds.push(id);
+            }
+        }
+        seeds
+    }
+
+    /// Compute how many games a team is behind the team at the playoff cutoff
+    fn games_back_from(cutoff_record: &LeagueTeamRecord, team_record: &LeagueTeamRecord) -> f64 {
         // Games back = (cutoff_wins - team_wins + 0.5*(cutoff_ties - team_ties)) / 2
         // This follows standard "games back" calculation
         let cutoff_win_value = *cutoff_record.wins() as f64 + 0.5 * *cutoff_record.ties() as f64;
@@ -870,6 +968,7 @@ impl PlayoffPicture {
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
@@ -884,11 +983,36 @@ impl PlayoffPicture {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None).unwrap();
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
     /// assert!(picture.num_playoff_teams() == 2);
     /// ```
     pub fn num_playoff_teams(&self) -> usize {
         self.num_playoff_teams
+    }
+
+    /// Whether the picture is by conference: its entries list each
+    /// conference's teams in turn, and seeds count from 1 in each
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
+    /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
+    ///
+    /// let mut my_league_season = LeagueSeason::new();
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new());
+    /// }
+    /// let mut rng = rand::thread_rng();
+    /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
+    ///
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
+    /// assert!(!picture.by_conference());
+    /// ```
+    pub fn by_conference(&self) -> bool {
+        self.by_conference
     }
 
     /// Get all entries sorted by standings
@@ -898,6 +1022,7 @@ impl PlayoffPicture {
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
@@ -912,7 +1037,7 @@ impl PlayoffPicture {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None).unwrap();
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
     /// let entries = picture.entries();
     /// ```
     pub fn entries(&self) -> &Vec<PlayoffPictureEntry> {
@@ -926,6 +1051,7 @@ impl PlayoffPicture {
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
@@ -940,7 +1066,7 @@ impl PlayoffPicture {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None).unwrap();
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
     /// let entries = picture.entries();
     /// ```
     pub fn games_remaining_in_season(&self) -> usize {
@@ -954,6 +1080,7 @@ impl PlayoffPicture {
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
@@ -968,7 +1095,7 @@ impl PlayoffPicture {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None).unwrap();
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
     /// let playoff_teams = picture.playoff_teams();
     /// ```
     pub fn playoff_teams(&self) -> Vec<&PlayoffPictureEntry> {
@@ -977,6 +1104,7 @@ impl PlayoffPicture {
             .filter(|e| matches!(
                 e.status,
                 PlayoffStatus::ClinchedTopSeed
+                    | PlayoffStatus::ClinchedDivision { .. }
                     | PlayoffStatus::ClinchedPlayoffs { .. }
                     | PlayoffStatus::InPlayoffPosition { .. }
             ))
@@ -990,6 +1118,7 @@ impl PlayoffPicture {
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
@@ -1004,7 +1133,7 @@ impl PlayoffPicture {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None).unwrap();
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
     /// let clinched_teams = picture.clinched_teams();
     /// ```
     pub fn clinched_teams(&self) -> Vec<&PlayoffPictureEntry> {
@@ -1012,7 +1141,9 @@ impl PlayoffPicture {
             .iter()
             .filter(|e| matches!(
                 e.status,
-                PlayoffStatus::ClinchedTopSeed | PlayoffStatus::ClinchedPlayoffs { .. }
+                PlayoffStatus::ClinchedTopSeed
+                    | PlayoffStatus::ClinchedDivision { .. }
+                    | PlayoffStatus::ClinchedPlayoffs { .. }
             ))
             .collect()
     }
@@ -1024,6 +1155,7 @@ impl PlayoffPicture {
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
@@ -1038,7 +1170,7 @@ impl PlayoffPicture {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None).unwrap();
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
     /// let in_the_hunt = picture.in_the_hunt();
     /// ```
     pub fn in_the_hunt(&self) -> Vec<&PlayoffPictureEntry> {
@@ -1055,6 +1187,7 @@ impl PlayoffPicture {
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
@@ -1069,7 +1202,7 @@ impl PlayoffPicture {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None).unwrap();
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
     /// let eliminated_teams = picture.eliminated_teams();
     /// ```
     pub fn eliminated_teams(&self) -> Vec<&PlayoffPictureEntry> {
@@ -1086,6 +1219,7 @@ impl PlayoffPicture {
     /// use fbsim_core::team::FootballTeam;
     /// use fbsim_core::league::season::LeagueSeason;
     /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
     /// use fbsim_core::league::season::playoffs::picture::PlayoffPicture;
     ///
     /// // Create a new season with 4 teams
@@ -1100,7 +1234,7 @@ impl PlayoffPicture {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     ///
     /// // Get the playoff picture for a 2-team playoff
-    /// let picture = PlayoffPicture::from_season(&my_league_season, 2, None).unwrap();
+    /// let picture = PlayoffPicture::from_season(&my_league_season, &LeagueSeasonPlayoffOptions::new()).unwrap();
     /// let team_status = picture.team_status(3);
     /// assert!(team_status.is_some());
     /// ```
@@ -1112,18 +1246,196 @@ impl PlayoffPicture {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+    use crate::game::context::GameContextBuilder;
+    use crate::league::season::LeagueSeasonScheduleOptions;
+    use crate::league::season::conference::{LeagueConference, LeagueDivision};
+    use crate::team::FootballTeam;
+
+    /// Two conferences of two divisions of two teams: North (East 0 and 1,
+    /// West 2 and 3) and South (East 4 and 5, West 6 and 7), each team
+    /// playing every conference rival once
+    fn two_conference_season() -> LeagueSeason {
+        let mut season = LeagueSeason::new();
+        for id in 0..8 {
+            season.add_team(id, FootballTeam::new()).unwrap();
+        }
+        for (name, first) in [("North", 0), ("South", 4)] {
+            let mut conference = LeagueConference::with_name(name);
+            for (division, offset) in [("East", 0), ("West", 2)] {
+                let mut div = LeagueDivision::with_name(division);
+                div.add_team(first + offset).unwrap();
+                div.add_team(first + offset + 1).unwrap();
+                conference.add_division(div).unwrap();
+            }
+            season.add_conference(conference).unwrap();
+        }
+        let mut options = LeagueSeasonScheduleOptions::new();
+        options.division_games = Some(1);
+        options.conference_games = Some(1);
+        let mut rng = StdRng::seed_from_u64(1);
+        season.generate_schedule(options, &mut rng).unwrap();
+        season
+    }
+
+    /// Finish every game, the stronger team winning. In each conference
+    /// the West's stronger team wins its division with a worse record than
+    /// the East's second team: North finishes 0 (3-0), 1 (2-1), 3 (1-2),
+    /// 2 (0-3), and South 4, 5, 7, 6 likewise.
+    fn finish_season(season: &mut LeagueSeason) {
+        let strength = |id: usize| [100, 90, 20, 30, 80, 70, 50, 60][id];
+        for week in season.weeks_mut().iter_mut() {
+            for matchup in week.matchups_mut().iter_mut() {
+                let home_wins = strength(*matchup.home_team()) > strength(*matchup.away_team());
+                let (home_score, away_score) = if home_wins { (21, 7) } else { (7, 21) };
+                *matchup.context_mut() = GameContextBuilder::new()
+                    .quarter(4)
+                    .half_seconds(0)
+                    .home_score(home_score)
+                    .away_score(away_score)
+                    .game_over(true)
+                    .build()
+                    .unwrap();
+            }
+        }
+    }
+
+    fn flat_options(num_playoff_teams: usize) -> LeagueSeasonPlayoffOptions {
+        LeagueSeasonPlayoffOptions { num_playoff_teams, ..Default::default() }
+    }
+
+    fn conference_options(division_winners_guaranteed: bool) -> LeagueSeasonPlayoffOptions {
+        let mut options = LeagueSeasonPlayoffOptions::new();
+        options.use_conference_brackets = true;
+        options.playoff_teams_per_conference = 2;
+        options.division_winners_guaranteed = division_winners_guaranteed;
+        options
+    }
+
+    fn order_and_statuses(picture: &PlayoffPicture, conference: usize) -> Vec<(usize, PlayoffStatus)> {
+        picture
+            .entries()
+            .iter()
+            .filter(|e| e.conference() == Some(conference))
+            .map(|e| (e.team_id(), e.status().clone()))
+            .collect()
+    }
+
+    /// Every seeded team in the picture has the seed the generated bracket
+    /// gives it, and no other team is in the bracket
+    fn assert_agrees_with_bracket(season: &LeagueSeason, options: &LeagueSeasonPlayoffOptions) {
+        let picture = season.playoff_picture(options).unwrap();
+        let mut generated = season.clone();
+        generated.generate_playoffs(options.clone(), &mut StdRng::seed_from_u64(2)).unwrap();
+        let playoffs = generated.playoffs();
+        for entry in picture.entries() {
+            let seed = match entry.status() {
+                PlayoffStatus::ClinchedTopSeed => Some(1),
+                PlayoffStatus::ClinchedDivision { current_seed }
+                | PlayoffStatus::ClinchedPlayoffs { current_seed }
+                | PlayoffStatus::InPlayoffPosition { current_seed } => Some(*current_seed),
+                _ => None,
+            };
+            match seed {
+                Some(seed) => {
+                    assert_eq!(playoffs.team_seed(entry.team_id()), Ok(seed), "team {}", entry.team_id());
+                    // A single bracket files every team under bracket 0
+                    if picture.by_conference() {
+                        assert_eq!(playoffs.team_conference(entry.team_id()).ok(), entry.conference());
+                    }
+                }
+                None => assert!(!playoffs.team_in_playoffs(entry.team_id()), "team {}", entry.team_id()),
+            }
+        }
+    }
 
     #[test]
-    fn test_picture_options_read_with_keys_left_out() {
-        let options: PlayoffPictureOptions = serde_json::from_str("{}").unwrap();
-        assert_eq!(options, PlayoffPictureOptions::default());
-        assert_eq!(options.by_conference, None);
-        assert!(!options.division_winners_guaranteed);
+    fn test_picture_with_division_winners_guaranteed() {
+        let mut season = two_conference_season();
+        finish_season(&mut season);
+        let options = conference_options(true);
+        let picture = season.playoff_picture(&options).unwrap();
+        assert!(picture.by_conference());
+        assert_eq!(picture.num_playoff_teams(), 4);
 
-        let options: PlayoffPictureOptions =
-            serde_json::from_str(r#"{ "division_winners_guaranteed": true }"#).unwrap();
-        assert!(options.division_winners_guaranteed);
-        assert_eq!(options.by_conference, None);
+        // The West winner takes the second seed from the East's second team,
+        // whose better record no longer counts
+        assert_eq!(order_and_statuses(&picture, 0), vec![
+            (0, PlayoffStatus::ClinchedTopSeed),
+            (3, PlayoffStatus::ClinchedDivision { current_seed: 2 }),
+            (1, PlayoffStatus::Eliminated),
+            (2, PlayoffStatus::Eliminated),
+        ]);
+        assert_eq!(order_and_statuses(&picture, 1), vec![
+            (4, PlayoffStatus::ClinchedTopSeed),
+            (7, PlayoffStatus::ClinchedDivision { current_seed: 2 }),
+            (5, PlayoffStatus::Eliminated),
+            (6, PlayoffStatus::Eliminated),
+        ]);
+
+        // Games back are counted from the last seed
+        let east_second = picture.team_status(1).unwrap();
+        assert_eq!(east_second.games_back(), -1.0);
+
+        assert_agrees_with_bracket(&season, &options);
+    }
+
+    #[test]
+    fn test_picture_without_division_winners_guaranteed() {
+        let mut season = two_conference_season();
+        finish_season(&mut season);
+        let options = conference_options(false);
+        let picture = season.playoff_picture(&options).unwrap();
+
+        assert_eq!(order_and_statuses(&picture, 0), vec![
+            (0, PlayoffStatus::ClinchedTopSeed),
+            (1, PlayoffStatus::ClinchedPlayoffs { current_seed: 2 }),
+            (3, PlayoffStatus::Eliminated),
+            (2, PlayoffStatus::Eliminated),
+        ]);
+        assert_agrees_with_bracket(&season, &options);
+    }
+
+    #[test]
+    fn test_picture_with_division_winners_before_any_games() {
+        let season = two_conference_season();
+        let picture = season.playoff_picture(&conference_options(true)).unwrap();
+        for entry in picture.entries() {
+            assert!(
+                matches!(entry.status(), PlayoffStatus::InPlayoffPosition { .. } | PlayoffStatus::InTheHunt),
+                "team {} is {:?} before any games",
+                entry.team_id(),
+                entry.status()
+            );
+        }
+        assert_eq!(picture.playoff_teams().len(), 4);
+    }
+
+    #[test]
+    fn test_picture_single_bracket() {
+        let mut season = two_conference_season();
+        finish_season(&mut season);
+
+        // Without conference brackets the picture is league-wide, as the
+        // playoffs would be, though the season has two conferences
+        let mut options = LeagueSeasonPlayoffOptions::new();
+        options.num_playoff_teams = 4;
+        let picture = season.playoff_picture(&options).unwrap();
+        assert!(!picture.by_conference());
+        assert_eq!(picture.num_playoff_teams(), 4);
+        for entry in picture.entries() {
+            let expected = if entry.team_id() < 4 { 0 } else { 1 };
+            assert_eq!(entry.conference(), Some(expected));
+        }
+        assert_agrees_with_bracket(&season, &options);
+
+        // The options are checked as generate_playoffs checks them
+        options.num_playoff_teams = 9;
+        assert_eq!(
+            season.playoff_picture(&options).err(),
+            Some(String::from("Cannot have more playoff teams (9) than season teams (8)"))
+        );
     }
 
     #[test]
@@ -1163,9 +1475,16 @@ mod tests {
             games_back: 0.0,
             remaining_games: 0,
             magic_number: Some(0),
+            conference: None,
         };
         assert!(entry.is_clinched());
         assert!(!entry.is_eliminated());
+
+        let division = PlayoffPictureEntry {
+            status: PlayoffStatus::ClinchedDivision { current_seed: 2 },
+            ..entry
+        };
+        assert!(division.is_clinched());
     }
 
     #[test]
@@ -1178,6 +1497,7 @@ mod tests {
             games_back: 5.0,
             remaining_games: 0,
             magic_number: None,
+            conference: None,
         };
         assert!(!entry.is_clinched());
         assert!(entry.is_eliminated());
@@ -1200,7 +1520,7 @@ mod tests {
         season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
 
         // Get playoff picture for 2-team playoffs
-        let picture = PlayoffPicture::from_season(&season, 2, None).unwrap();
+        let picture = PlayoffPicture::from_season(&season, &flat_options(2)).unwrap();
 
         // All teams should have games remaining
         assert!(picture.games_remaining_in_season() > 0);
@@ -1242,7 +1562,7 @@ mod tests {
         }
 
         // Get playoff picture
-        let picture = PlayoffPicture::from_season(&season, 2, None).unwrap();
+        let picture = PlayoffPicture::from_season(&season, &flat_options(2)).unwrap();
 
         // Should have some games remaining
         assert!(picture.games_remaining_in_season() > 0);
@@ -1276,7 +1596,7 @@ mod tests {
         season.sim_regular_season(&mut rng).unwrap();
 
         // Get playoff picture
-        let picture = PlayoffPicture::from_season(&season, 2, None).unwrap();
+        let picture = PlayoffPicture::from_season(&season, &flat_options(2)).unwrap();
 
         // No games remaining
         assert_eq!(picture.games_remaining_in_season(), 0);
@@ -1310,11 +1630,11 @@ mod tests {
         season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
 
         // Test: num_playoff_teams = 0 should fail
-        let result = PlayoffPicture::from_season(&season, 0, None);
+        let result = PlayoffPicture::from_season(&season, &flat_options(0));
         assert!(result.is_err());
 
         // Test: num_playoff_teams > total teams should fail
-        let result = PlayoffPicture::from_season(&season, 5, None);
+        let result = PlayoffPicture::from_season(&season, &flat_options(5));
         assert!(result.is_err());
     }
 
@@ -1329,7 +1649,7 @@ mod tests {
         season.add_team(1, FootballTeam::new()).unwrap();
 
         // Should fail because no schedule
-        let result = PlayoffPicture::from_season(&season, 1, None);
+        let result = PlayoffPicture::from_season(&season, &flat_options(2));
         assert!(result.is_err());
     }
 
@@ -1350,7 +1670,7 @@ mod tests {
         season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
 
         // Get playoff picture
-        let picture = PlayoffPicture::from_season(&season, 2, None).unwrap();
+        let picture = PlayoffPicture::from_season(&season, &flat_options(2)).unwrap();
 
         // Should be able to look up each team
         for id in 0..4 {
@@ -1384,7 +1704,7 @@ mod tests {
             season.sim_week(week_idx, &mut rng).unwrap();
         }
 
-        let picture = PlayoffPicture::from_season(&season, 2, None).unwrap();
+        let picture = PlayoffPicture::from_season(&season, &flat_options(2)).unwrap();
 
         // Teams in playoff position should have games_back = 0
         for entry in picture.playoff_teams() {
