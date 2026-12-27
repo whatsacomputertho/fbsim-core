@@ -308,14 +308,20 @@ impl LeagueSeasonRaw {
 #[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct LeagueSeasonScheduleOptions {
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub weeks: Option<usize>,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub shift: Option<usize>,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub permute: Option<bool>,
     /// Number of games per division opponent (default: 2)
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub division_games: Option<usize>,
     /// Number of games per non-division conference opponent (default: 1)
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub conference_games: Option<usize>,
     /// Total number of cross-conference games per team (default: 0)
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub cross_conference_games: Option<usize>,
 }
 
@@ -3705,6 +3711,24 @@ impl LeagueSeason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_schedule_options_read_with_keys_left_out() {
+        // Every option may be left out; a left-out option reads as unset
+        let options: LeagueSeasonScheduleOptions = serde_json::from_str("{}").unwrap();
+        assert_eq!(options, LeagueSeasonScheduleOptions::new());
+
+        let options: LeagueSeasonScheduleOptions =
+            serde_json::from_str(r#"{ "division_games": 2, "permute": true }"#).unwrap();
+        assert_eq!(options.division_games, Some(2));
+        assert_eq!(options.permute, Some(true));
+        assert_eq!(options.weeks, None);
+
+        // An unset option is still written, as null
+        let json = serde_json::to_value(&options).unwrap();
+        assert!(json["weeks"].is_null());
+        assert!(json.as_object().unwrap().contains_key("weeks"));
+    }
 
     #[test]
     fn test_schedule_gen() {

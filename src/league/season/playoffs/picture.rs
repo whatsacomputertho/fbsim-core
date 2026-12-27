@@ -44,6 +44,7 @@ pub struct PlayoffPictureEntry {
     status: PlayoffStatus,
     games_back: f64,
     remaining_games: usize,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     magic_number: Option<usize>,
 }
 
@@ -248,8 +249,12 @@ pub struct PlayoffPictureOptions {
     /// If `Some(true)`, force conference-based playoff picture.
     /// If `Some(false)`, force flat (non-conference) playoff picture.
     /// If `None`, auto-detect: use conferences if the season has multiple conferences.
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub by_conference: Option<bool>,
-    /// If true, division winners are guaranteed a playoff berth (conference mode only)
+    /// If true, division winners are guaranteed a playoff berth (conference mode only;
+    /// default: false)
+    #[serde(default)]
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     pub division_winners_guaranteed: bool,
 }
 
@@ -1107,6 +1112,19 @@ impl PlayoffPicture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_picture_options_read_with_keys_left_out() {
+        let options: PlayoffPictureOptions = serde_json::from_str("{}").unwrap();
+        assert_eq!(options, PlayoffPictureOptions::default());
+        assert_eq!(options.by_conference, None);
+        assert!(!options.division_winners_guaranteed);
+
+        let options: PlayoffPictureOptions =
+            serde_json::from_str(r#"{ "division_winners_guaranteed": true }"#).unwrap();
+        assert!(options.division_winners_guaranteed);
+        assert_eq!(options.by_conference, None);
+    }
 
     #[test]
     fn test_playoff_status_ordering() {

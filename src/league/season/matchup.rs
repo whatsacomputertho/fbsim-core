@@ -23,9 +23,11 @@ pub struct LeagueSeasonMatchup {
     home_team: usize,
     away_team: usize,
     context: GameContext,
-    #[cfg_attr(feature = "wasm", tsify(type = "GameData | undefined"))]
+    #[cfg_attr(feature = "wasm", tsify(optional, type = "GameData"))]
     game: Option<Game>,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     home_stats: Option<OffensiveStats>,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     away_stats: Option<OffensiveStats>
 }
 

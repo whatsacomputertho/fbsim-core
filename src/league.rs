@@ -75,6 +75,7 @@ impl LeagueRaw {
 pub struct League {
     #[cfg_attr(feature = "wasm", tsify(type = "Map<number, LeagueTeam>"))]
     teams: BTreeMap<usize, LeagueTeam>,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     current_season: Option<LeagueSeason>,
     seasons: Vec<LeagueSeason>
 }
