@@ -70,6 +70,19 @@ impl WasmFootballTeam {
         self.inner.short_name().to_string()
     }
 
+    /// Gets the team's logo, a URL, or `undefined` if it has none.
+    #[wasm_bindgen(getter)]
+    pub fn logo(&self) -> Option<String> {
+        self.inner.logo().map(String::from)
+    }
+
+    /// Gets the team's color, a hex color of the form `#rrggbb`, or
+    /// `undefined` if it has none.
+    #[wasm_bindgen(getter)]
+    pub fn color(&self) -> Option<String> {
+        self.inner.color().map(String::from)
+    }
+
     /// Gets the team's offensive overall rating.
     #[wasm_bindgen(getter, js_name = "offenseOverall")]
     pub fn offense_overall(&self) -> u32 {
