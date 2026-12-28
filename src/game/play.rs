@@ -988,6 +988,11 @@ impl Game {
         &mut self.drives
     }
 
+    /// Mutably borrow the game's complete property
+    fn complete_mut(&mut self) -> &mut bool {
+        &mut self.complete
+    }
+
     /// Get the rushing stats for either team
     ///
     /// ### Example
@@ -1298,6 +1303,11 @@ impl GameSimulator {
             }
         };
 
+        // Mark the game complete if this ended it
+        if new_context.game_over() {
+            *game.complete_mut() = true;
+        }
+
         // Return the new context
         Ok(new_context)
     }
@@ -1357,6 +1367,11 @@ impl GameSimulator {
                 new_context
             }
         };
+
+        // Mark the game complete if this ended it
+        if new_context.game_over() {
+            *game.complete_mut() = true;
+        }
 
         // Return the new context
         Ok(new_context)
@@ -1424,6 +1439,9 @@ impl GameSimulator {
             next_context = new_context;
         }
 
+        // The game is over
+        *game.complete_mut() = true;
+
         // Return the final context
         Ok(next_context)
     }
@@ -1485,7 +1503,74 @@ impl GameSimulator {
             next_context = new_context;
         }
 
+        // The game is over
+        *game.complete_mut() = true;
+
         // Return the final context
         Ok((game, next_context))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    fn teams() -> (FootballTeam, FootballTeam) {
+        (
+            FootballTeam::from_overalls("Home", "HOM", 60, 60).unwrap(),
+            FootballTeam::from_overalls("Away", "AWY", 55, 55).unwrap(),
+        )
+    }
+
+    #[test]
+    fn test_game_complete_play_by_play() {
+        let (home, away) = teams();
+        let simulator = GameSimulator::new();
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut game = Game::new();
+        let mut context = GameContext::new();
+
+        // Not complete while it is played, complete once the last play ends it
+        while !context.game_over() {
+            assert!(!game.complete());
+            context = simulator.sim_play(&home, &away, context, &mut game, &mut rng).unwrap();
+        }
+        assert!(game.complete());
+    }
+
+    #[test]
+    fn test_game_complete_drive_by_drive() {
+        let (home, away) = teams();
+        let simulator = GameSimulator::new();
+        let mut rng = StdRng::seed_from_u64(2);
+        let mut game = Game::new();
+        let mut context = GameContext::new();
+        while !context.game_over() {
+            assert!(!game.complete());
+            context = simulator.sim_drive(&home, &away, context, &mut game, &mut rng).unwrap();
+        }
+        assert!(game.complete());
+    }
+
+    #[test]
+    fn test_game_complete_whole_game() {
+        let (home, away) = teams();
+        let simulator = GameSimulator::new();
+        let mut rng = StdRng::seed_from_u64(3);
+
+        // The rest of a game already under way
+        let mut game = Game::new();
+        let context = simulator.sim_play(&home, &away, GameContext::new(), &mut game, &mut rng).unwrap();
+        assert!(!game.complete());
+        let context = simulator.sim_game(&home, &away, context, &mut game, &mut rng).unwrap();
+        assert!(context.game_over());
+        assert!(game.complete());
+
+        // A whole new game
+        let (game, context) = simulator.sim(&home, &away, GameContext::new(), &mut rng).unwrap();
+        assert!(context.game_over());
+        assert!(game.complete());
     }
 }

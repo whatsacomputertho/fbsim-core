@@ -99,6 +99,13 @@ impl WasmGame {
     }
 }
 
+impl From<CoreGame> for WasmGame {
+    /// Wraps a core `Game`, such as a league matchup's finished game
+    fn from(inner: CoreGame) -> Self {
+        WasmGame { inner }
+    }
+}
+
 impl Default for WasmGame {
     fn default() -> Self {
         Self::new()

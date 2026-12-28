@@ -13,12 +13,12 @@ use crate::league::matchup::LeagueTeamRecord;
 use crate::league::season::matchup::LeagueSeasonMatchups;
 use crate::league::season::playoffs::picture::PlayoffPicture;
 use crate::league::season::playoffs::{LeagueSeasonPlayoffs, PlayoffTeamStatus};
-use crate::game::play::Game as CoreGame;
 use crate::game::stat::OffensiveStats;
 use crate::league::season::{
     LeagueSeason, LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions, LeagueTeamSeasonResult,
 };
 use crate::wasm::conference::WasmLeagueConference;
+use crate::wasm::game::WasmGame;
 use crate::wasm::rng::WasmRng;
 use crate::wasm::team::WasmFootballTeam;
 
@@ -230,30 +230,31 @@ impl WasmLeagueSeason {
             .map_err(|e| JsError::new(&e))
     }
 
-    /// Simulates a single matchup to completion. Returns the game log as JSON.
+    /// Simulates a matchup to completion
     #[wasm_bindgen(js_name = "simMatchup")]
     pub fn sim_matchup(
         &mut self,
         week: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<CoreGame, JsError> {
+    ) -> Result<WasmGame, JsError> {
         self.inner
             .sim_matchup(week, matchup, rng.inner_mut())
+            .map(WasmGame::from)
             .map_err(|e| JsError::new(&e))
     }
 
-    /// Simulates a single play of a matchup. Returns the game log as JSON
-    /// if the game finished on this play, or `undefined` if still in progress.
+    /// Simulates a play of a matchup
     #[wasm_bindgen(js_name = "simPlay")]
     pub fn sim_play(
         &mut self,
         week: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<Option<CoreGame>, JsError> {
+    ) -> Result<Option<WasmGame>, JsError> {
         self.inner
             .sim_play(week, matchup, rng.inner_mut())
+            .map(|game| game.map(WasmGame::from))
             .map_err(|e| JsError::new(&e))
     }
 
@@ -333,7 +334,7 @@ impl WasmLeagueSeason {
             .map_err(|e| JsError::new(&e))
     }
 
-    /// Simulates a single playoff matchup to completion. Returns game log as JSON.
+    /// Simulates a playoff matchup to completion
     #[wasm_bindgen(js_name = "simPlayoffMatchup")]
     pub fn sim_playoff_matchup(
         &mut self,
@@ -341,14 +342,14 @@ impl WasmLeagueSeason {
         round: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<CoreGame, JsError> {
+    ) -> Result<WasmGame, JsError> {
         self.inner
             .sim_playoff_matchup(conference, round, matchup, rng.inner_mut())
+            .map(WasmGame::from)
             .map_err(|e| JsError::new(&e))
     }
 
-    /// Simulates a single play of a playoff matchup. Returns game log as JSON
-    /// if the game finished, or `undefined` if still in progress.
+    /// Simulates a play of a playoff matchup
     #[wasm_bindgen(js_name = "simPlayoffPlay")]
     pub fn sim_playoff_play(
         &mut self,
@@ -356,9 +357,10 @@ impl WasmLeagueSeason {
         round: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<Option<CoreGame>, JsError> {
+    ) -> Result<Option<WasmGame>, JsError> {
         self.inner
             .sim_playoff_play(conference, round, matchup, rng.inner_mut())
+            .map(|game| game.map(WasmGame::from))
             .map_err(|e| JsError::new(&e))
     }
 
@@ -374,30 +376,31 @@ impl WasmLeagueSeason {
             .map_err(|e| JsError::new(&e))
     }
 
-    /// Simulates a single winners bracket matchup to completion. Returns game log as JSON.
+    /// Simulates a winners bracket matchup to completion
     #[wasm_bindgen(js_name = "simWinnersBracketMatchup")]
     pub fn sim_winners_bracket_matchup(
         &mut self,
         round: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<CoreGame, JsError> {
+    ) -> Result<WasmGame, JsError> {
         self.inner
             .sim_winners_bracket_matchup(round, matchup, rng.inner_mut())
+            .map(WasmGame::from)
             .map_err(|e| JsError::new(&e))
     }
 
-    /// Simulates a single play of a winners bracket matchup. Returns game log
-    /// as JSON if the game finished, or `undefined` if still in progress.
+    /// Simulates a play of a winners bracket matchup
     #[wasm_bindgen(js_name = "simWinnersBracketPlay")]
     pub fn sim_winners_bracket_play(
         &mut self,
         round: usize,
         matchup: usize,
         rng: &mut WasmRng,
-    ) -> Result<Option<CoreGame>, JsError> {
+    ) -> Result<Option<WasmGame>, JsError> {
         self.inner
             .sim_winners_bracket_play(round, matchup, rng.inner_mut())
+            .map(|game| game.map(WasmGame::from))
             .map_err(|e| JsError::new(&e))
     }
 
