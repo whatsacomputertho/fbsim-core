@@ -20,11 +20,16 @@ use rocket_okapi::okapi::schemars::JsonSchema;
 use rand::Rng;
 use serde::{Serialize, Deserialize, Deserializer};
 
+/// Maximum allowed length for a league name
+const MAX_LEAGUE_NAME_LEN: usize = 64;
+
 /// # `LeagueRaw` struct
 ///
 /// A `LeagueRaw` represents a league that is freshly deserialized from JSON
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct LeagueRaw {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub teams: BTreeMap<usize, LeagueTeam>,
     pub current_season: Option<LeagueSeason>,
     pub seasons: Vec<LeagueSeason>
@@ -32,6 +37,16 @@ pub struct LeagueRaw {
 
 impl LeagueRaw {
     pub fn validate(&self) -> Result<(), String> {
+        // Ensure the name is within the maximum length
+        if let Some(name) = &self.name {
+            if name.len() > MAX_LEAGUE_NAME_LEN {
+                return Err(format!(
+                    "League name '{}' exceeds maximum length of {} characters",
+                    name, MAX_LEAGUE_NAME_LEN
+                ));
+            }
+        }
+
         // Ensure the IDs in the current season map to matching league team IDs
         if let Some(season) = &self.current_season {
             for (id, team) in season.teams().iter() {
@@ -73,6 +88,9 @@ impl LeagueRaw {
 #[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
 pub struct League {
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[cfg_attr(feature = "wasm", tsify(type = "Map<number, LeagueTeam>"))]
     teams: BTreeMap<usize, LeagueTeam>,
     #[cfg_attr(feature = "wasm", tsify(optional))]
@@ -93,6 +111,7 @@ impl TryFrom<LeagueRaw> for League {
         // If valid, then convert
         Ok(
             League{
+                name: item.name,
                 teams: item.teams,
                 current_season: item.current_season,
                 seasons: item.seasons
@@ -123,6 +142,7 @@ impl Default for League {
     /// ```
     fn default() -> Self {
         League{
+            name: None,
             teams: BTreeMap::new(),
             current_season: None,
             seasons: Vec::new()
@@ -142,6 +162,76 @@ impl League {
     /// ```
     pub fn new() -> League {
         League::default()
+    }
+
+    /// Read a League from JSON text, presumably read from a file
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::League;
+    ///
+    /// let text = r#"{ "teams": { "0": { }, "1": { } }, "seasons": [] }"#;
+    /// let my_league = League::from_file_text(text).unwrap();
+    /// assert_eq!(my_league.teams().len(), 2);
+    /// assert!(League::from_file_text("not a league").is_err());
+    /// ```
+    pub fn from_file_text(text: &str) -> Result<League, String> {
+        serde_json::from_str(text).map_err(|e| format!("Invalid league file: {}", e))
+    }
+
+    /// Convert the league to a JSON string for writing to a JSON file
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::League;
+    ///
+    /// let mut my_league = League::new();
+    /// my_league.add_team();
+    /// my_league.set_name(Some(String::from("Dynasty League"))).unwrap();
+    /// let text = my_league.to_file_text().unwrap();
+    /// assert_eq!(League::from_file_text(&text).unwrap(), my_league);
+    /// ```
+    pub fn to_file_text(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| format!("Cannot write league file: {}", e))
+    }
+
+    /// Get the name of the league
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::League;
+    ///
+    /// let my_league = League::new();
+    /// assert_eq!(my_league.name(), None);
+    /// ```
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Set the name of the league, or clear it with `None`
+    ///
+    /// Refused for a name over 64 characters.
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::League;
+    ///
+    /// let mut my_league = League::new();
+    /// my_league.set_name(Some(String::from("Dynasty League"))).unwrap();
+    /// assert_eq!(my_league.name(), Some("Dynasty League"));
+    /// assert!(my_league.set_name(Some("x".repeat(65))).is_err());
+    /// ```
+    pub fn set_name(&mut self, name: Option<String>) -> Result<(), String> {
+        if let Some(name) = &name {
+            if name.len() > MAX_LEAGUE_NAME_LEN {
+                return Err(format!(
+                    "League name '{}' exceeds maximum length of {} characters",
+                    name, MAX_LEAGUE_NAME_LEN
+                ));
+            }
+        }
+        self.name = name;
+        Ok(())
     }
 
     /// Adds a `LeagueTeam` to a `League`
@@ -1155,5 +1245,55 @@ mod tests {
         // A team that never played has no results, and an unknown one errors
         assert!(league.team_season_results(4).unwrap().is_empty());
         assert_eq!(league.team_season_results(9), Err(String::from("No team with ID: 9")));
+    }
+
+    #[test]
+    fn test_file_text() {
+        let mut rng = StdRng::seed_from_u64(8);
+        let mut league = League::new();
+        for _ in 0..4 {
+            league.add_team();
+        }
+
+        // A played season and a current one, written and read back whole
+        league.add_season().unwrap();
+        for id in 0..4 {
+            league.add_season_team(id, team(&format!("Team {}", id))).unwrap();
+        }
+        let mut playoffs = LeagueSeasonPlayoffOptions::new();
+        playoffs.num_playoff_teams = 2;
+        play_season(&mut league, &mut rng, playoffs);
+        league.add_season_from(*league.current_season().as_ref().unwrap().year()).unwrap();
+        league.set_name(Some(String::from("Dynasty League"))).unwrap();
+        let text = league.to_file_text().unwrap();
+        assert_eq!(League::from_file_text(&text).unwrap(), league);
+
+        // The keys are strings in the file; the name is left out when unset
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(file["teams"]["0"].is_object());
+        assert_eq!(file["name"], "Dynasty League");
+        league.set_name(None).unwrap();
+        let text = league.to_file_text().unwrap();
+        let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(file.get("name").is_none());
+        assert_eq!(League::from_file_text(&text).unwrap().name(), None);
+
+        // A file that is not a league, or breaks its rules (a season team
+        // with no league team), is refused
+        assert!(League::from_file_text("{").unwrap_err().starts_with("Invalid league file: "));
+        file["teams"].as_object_mut().unwrap().remove("3");
+        let orphan = serde_json::to_string(&file).unwrap();
+        assert!(League::from_file_text(&orphan).unwrap_err().contains("nonexistent ID: 3"));
+
+        // Names are at most 64 characters, when set and in a file
+        let long = "x".repeat(65);
+        let refusal = format!("League name '{}' exceeds maximum length of 64 characters", long);
+        assert_eq!(league.set_name(Some(long.clone())), Err(refusal.clone()));
+        assert_eq!(league.name(), None);
+        assert_eq!(league.set_name(Some("x".repeat(64))), Ok(()));
+        let mut file: serde_json::Value = serde_json::from_str(&league.to_file_text().unwrap()).unwrap();
+        file["name"] = serde_json::Value::String(long);
+        let text = serde_json::to_string(&file).unwrap();
+        assert!(League::from_file_text(&text).unwrap_err().contains(&refusal));
     }
 }

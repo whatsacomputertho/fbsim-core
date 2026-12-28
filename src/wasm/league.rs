@@ -49,6 +49,32 @@ impl WasmLeague {
             .map_err(|e| JsError::new(&e.to_string()))
     }
 
+    /// Read a League from JSON text, presumably read from a file
+    #[wasm_bindgen(js_name = "fromFileText")]
+    pub fn from_file_text(text: &str) -> Result<WasmLeague, JsError> {
+        let inner = League::from_file_text(text).map_err(|e| JsError::new(&e))?;
+        Ok(WasmLeague { inner })
+    }
+
+    /// Convert the league to a JSON string for writing to a JSON file
+    #[wasm_bindgen(js_name = "toFileText")]
+    pub fn to_file_text(&self) -> Result<String, JsError> {
+        self.inner.to_file_text().map_err(|e| JsError::new(&e))
+    }
+
+    /// Get the league's name
+    #[wasm_bindgen(getter)]
+    pub fn name(&self) -> Option<String> {
+        self.inner.name().map(String::from)
+    }
+
+    /// Set the league's name, or clear it with undefined. Throws for a name
+    /// over 64 characters.
+    #[wasm_bindgen(setter)]
+    pub fn set_name(&mut self, name: Option<String>) -> Result<(), JsError> {
+        self.inner.set_name(name).map_err(|e| JsError::new(&e))
+    }
+
     /// Deserializes a league from a JSON-compatible JS value.
     #[wasm_bindgen(js_name = "fromJSON")]
     pub fn from_json(#[wasm_bindgen(unchecked_param_type = "LeagueData")] value: JsValue) -> Result<WasmLeague, JsError> {
