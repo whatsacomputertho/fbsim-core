@@ -4345,7 +4345,7 @@ mod tests {
         // Only an empty division can be removed; the later ones move up
         assert_eq!(
             season.remove_division(0, 0),
-            Err(String::from("Cannot remove division 0 of conference 0: it still has 2 teams"))
+            Err(String::from("Cannot remove division 0 from conference 0: it still has 2 teams"))
         );
         assert_eq!(season.remove_division(0, 1), Ok(()));
         assert_eq!(names(&season), vec!["East", "Central"]);
@@ -4359,12 +4359,22 @@ mod tests {
         // Once the schedule is generated, the conferences stay as they are
         let mut rng = StdRng::seed_from_u64(1);
         season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
-        let refused = |edit: &str| Err(format!("Cannot {} for season {}: schedule already generated", edit, season.year()));
-        let expected = (refused("rename a conference"), refused("add a division"), refused("rename a division"), refused("remove a division"));
-        assert_eq!(season.rename_conference(0, "South"), expected.0);
-        assert_eq!(season.add_division(0, "West").map(|_| ()), expected.1);
-        assert_eq!(season.rename_division(0, 0, "West"), expected.2);
-        assert_eq!(season.remove_division(0, 0), expected.3);
+        assert_eq!(
+            season.rename_conference(0, "South"),
+            Err(String::from("Cannot rename conference 0: Schedule already generated"))
+        );
+        assert_eq!(
+            season.add_division(0, "West"),
+            Err(String::from("Cannot add division to conference 0: Schedule already generated"))
+        );
+        assert_eq!(
+            season.rename_division(0, 0, "West"),
+            Err(String::from("Cannot rename division 0 in conference 0: Schedule already generated"))
+        );
+        assert_eq!(
+            season.remove_division(0, 0),
+            Err(String::from("Cannot remove division 0 from conference 0: Schedule already generated"))
+        );
     }
 
     fn conference_options(per_conference: usize) -> LeagueSeasonPlayoffOptions {
