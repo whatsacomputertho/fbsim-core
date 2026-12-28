@@ -39,7 +39,11 @@ pub struct LeagueSeasonRaw {
     #[serde(default)]
     pub conferences: Vec<LeagueConference>,
     pub weeks: Vec<LeagueSeasonWeek>,
-    pub playoffs: LeagueSeasonPlayoffs
+    pub playoffs: LeagueSeasonPlayoffs,
+    #[serde(default)]
+    pub schedule_options: Option<LeagueSeasonScheduleOptions>,
+    #[serde(default)]
+    pub playoff_options: Option<LeagueSeasonPlayoffOptions>,
 }
 
 impl Default for LeagueSeasonRaw {
@@ -57,7 +61,9 @@ impl Default for LeagueSeasonRaw {
             teams: BTreeMap::new(),
             conferences: Vec::new(),
             weeks: Vec::new(),
-            playoffs: LeagueSeasonPlayoffs::new()
+            playoffs: LeagueSeasonPlayoffs::new(),
+            schedule_options: None,
+            playoff_options: None,
         }
     }
 }
@@ -309,6 +315,7 @@ impl LeagueSeasonRaw {
 /// to generate a season schedule
 #[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct LeagueSeasonScheduleOptions {
     #[cfg_attr(feature = "wasm", tsify(optional))]
@@ -373,6 +380,7 @@ impl LeagueSeasonScheduleOptions {
 /// a complete set of options.
 #[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
 #[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LeagueSeasonPlayoffOptions {
@@ -434,7 +442,11 @@ pub struct LeagueSeason {
     #[cfg_attr(feature = "wasm", tsify(type = "LeagueSeasonWeek[]"))]
     weeks: Vec<LeagueSeasonWeek>,
     #[cfg_attr(feature = "wasm", tsify(type = "LeagueSeasonPlayoffs"))]
-    playoffs: LeagueSeasonPlayoffs
+    playoffs: LeagueSeasonPlayoffs,
+    #[cfg_attr(feature = "wasm", tsify(optional, type = "LeagueSeasonScheduleOptions"))]
+    schedule_options: Option<LeagueSeasonScheduleOptions>,
+    #[cfg_attr(feature = "wasm", tsify(optional, type = "LeagueSeasonPlayoffOptions"))]
+    playoff_options: Option<LeagueSeasonPlayoffOptions>
 }
 
 impl TryFrom<LeagueSeasonRaw> for LeagueSeason {
@@ -454,7 +466,9 @@ impl TryFrom<LeagueSeasonRaw> for LeagueSeason {
                 teams: item.teams,
                 conferences: item.conferences,
                 weeks: item.weeks,
-                playoffs: item.playoffs
+                playoffs: item.playoffs,
+                schedule_options: item.schedule_options,
+                playoff_options: item.playoff_options,
             }
         )
     }
@@ -487,7 +501,9 @@ impl Default for LeagueSeason {
             teams: BTreeMap::new(),
             conferences: Vec::new(),
             weeks: Vec::new(),
-            playoffs: LeagueSeasonPlayoffs::new()
+            playoffs: LeagueSeasonPlayoffs::new(),
+            schedule_options: None,
+            playoff_options: None,
         }
     }
 }
@@ -530,6 +546,103 @@ impl LeagueSeason {
     /// ```
     pub fn year_mut(&mut self) -> &mut usize {
         &mut self.year
+    }
+
+    /// The options the season's schedule was generated with, as given to
+    /// `generate_schedule`; `None` before it is generated
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    ///
+    /// let mut my_league_season = LeagueSeason::new();
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new()).unwrap();
+    /// }
+    /// assert!(my_league_season.schedule_options().is_none());
+    ///
+    /// let mut options = LeagueSeasonScheduleOptions::new();
+    /// options.weeks = Some(3);
+    /// let mut rng = rand::thread_rng();
+    /// my_league_season.generate_schedule(options.clone(), &mut rng).unwrap();
+    /// assert_eq!(my_league_season.schedule_options(), Some(&options));
+    /// ```
+    pub fn schedule_options(&self) -> Option<&LeagueSeasonScheduleOptions> {
+        self.schedule_options.as_ref()
+    }
+
+    /// The season's playoff options: those its playoffs were generated
+    /// with, or those set ahead of time by `set_playoff_options`
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::season::LeagueSeason;
+    ///
+    /// let my_league_season = LeagueSeason::new();
+    /// assert!(my_league_season.playoff_options().is_none());
+    /// ```
+    pub fn playoff_options(&self) -> Option<&LeagueSeasonPlayoffOptions> {
+        self.playoff_options.as_ref()
+    }
+
+    /// Set the season's playoff options ahead of generating the playoffs
+    ///
+    /// Refused once the playoffs are generated, and for options
+    /// `check_playoff_options` refuses. `generate_playoffs` still takes its
+    /// own options, and stores them.
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
+    ///
+    /// let mut my_league_season = LeagueSeason::new();
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new()).unwrap();
+    /// }
+    /// let mut options = LeagueSeasonPlayoffOptions::new();
+    /// options.num_playoff_teams = 4;
+    /// my_league_season.set_playoff_options(options.clone()).unwrap();
+    /// assert_eq!(my_league_season.playoff_options(), Some(&options));
+    /// ```
+    pub fn set_playoff_options(&mut self, options: LeagueSeasonPlayoffOptions) -> Result<(), String> {
+        if !self.playoffs.conference_brackets().is_empty() {
+            return Err(format!(
+                "Cannot set the playoff options for season {}: playoffs already generated",
+                self.year
+            ));
+        }
+        self.check_playoff_options(&options)?;
+        self.playoff_options = Some(options);
+        Ok(())
+    }
+
+    /// The team that won the season's championship, once it is played
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::season::LeagueSeason;
+    ///
+    /// let my_league_season = LeagueSeason::new();
+    /// assert!(my_league_season.champion().is_none());
+    /// ```
+    pub fn champion(&self) -> Option<usize> {
+        self.playoffs.champion()
+    }
+
+    /// A new pre-season for the given year with this season's teams (as
+    /// they were in it), conferences and divisions, and playoff options
+    pub fn copy_for_year(&self, year: usize) -> LeagueSeason {
+        LeagueSeason {
+            year,
+            teams: self.teams.clone(),
+            conferences: self.conferences.clone(),
+            playoff_options: self.playoff_options.clone(),
+            ..LeagueSeason::default()
+        }
     }
 
     /// Borrow the teams which competed in the season
@@ -1284,6 +1397,17 @@ impl LeagueSeason {
             }
         }
 
+        // Once the season has conferences, every team must be in a division
+        if !self.conferences.is_empty() {
+            let unplaced = self
+                .teams
+                .iter()
+                .find(|(id, _)| !self.conferences.iter().any(|c| c.contains_team(**id)));
+            if let Some((id, team)) = unplaced {
+                return Err(format!("Team {} ({}) is not in any division", id, team.name()));
+            }
+        }
+
         // At least 4 teams
         let num_teams = self.teams.len();
         if num_teams < 4 {
@@ -1368,12 +1492,15 @@ impl LeagueSeason {
             self.create_default_conference();
         }
 
-        // Route to appropriate schedule generation method
+        // Route to appropriate schedule generation method, keeping the options
+        let kept = options.clone();
         if self.needs_structured_scheduling() {
-            self.generate_structured_schedule(options, rng)
+            self.generate_structured_schedule(options, rng)?;
         } else {
-            self.generate_round_robin_schedule(options, rng)
+            self.generate_round_robin_schedule(options, rng)?;
         }
+        self.schedule_options = Some(kept);
+        Ok(())
     }
 
     /// Generate a simple round-robin schedule (existing algorithm)
@@ -2558,7 +2685,8 @@ impl LeagueSeason {
     /// assert!(res.is_ok());
     /// ```
     pub fn generate_playoffs(&mut self, options: LeagueSeasonPlayoffOptions, rng: &mut impl Rng) -> Result<(), String> {
-        self.playoffs = self.new_playoffs(options, rng)?;
+        self.playoffs = self.new_playoffs(options.clone(), rng)?;
+        self.playoff_options = Some(options);
         Ok(())
     }
 
@@ -4375,6 +4503,73 @@ mod tests {
             season.remove_division(0, 0),
             Err(String::from("Cannot remove division 0 from conference 0: Schedule already generated"))
         );
+    }
+
+    #[test]
+    fn test_season_settings_and_champion() {
+        let mut rng = StdRng::seed_from_u64(3);
+        let mut season = season_of(4);
+        assert_eq!(season.schedule_options(), None);
+        assert_eq!(season.playoff_options(), None);
+
+        // The playoff format can be chosen ahead of time, within the checks
+        let mut early = LeagueSeasonPlayoffOptions::new();
+        early.num_playoff_teams = 2;
+        assert_eq!(season.set_playoff_options(early.clone()), Ok(()));
+        assert_eq!(season.playoff_options(), Some(&early));
+        let mut too_many = early.clone();
+        too_many.num_playoff_teams = 5;
+        assert_eq!(season.set_playoff_options(too_many.clone()), season.check_playoff_options(&too_many));
+        assert_eq!(season.playoff_options(), Some(&early));
+
+        // Generating keeps the options it was given
+        let mut schedule = LeagueSeasonScheduleOptions::new();
+        schedule.shift = Some(1);
+        season.generate_schedule(schedule.clone(), &mut rng).unwrap();
+        assert_eq!(season.schedule_options(), Some(&schedule));
+        season.sim_regular_season(&mut rng).unwrap();
+        let mut playoffs = LeagueSeasonPlayoffOptions::new();
+        playoffs.num_playoff_teams = 4;
+        season.generate_playoffs(playoffs.clone(), &mut rng).unwrap();
+        assert_eq!(season.playoff_options(), Some(&playoffs));
+        assert_eq!(
+            season.set_playoff_options(early),
+            Err(format!("Cannot set the playoff options for season {}: playoffs already generated", season.year()))
+        );
+
+        // The champion is known once the final is played
+        assert_eq!(season.champion(), None);
+        season.sim_playoffs(&mut rng).unwrap();
+        let champion = season.champion().unwrap();
+        assert_eq!(season.team_won_championship(champion), Ok(true));
+
+        // The settings are saved with the season, and a season saved without
+        // them still loads
+        let saved = serde_json::to_value(&season).unwrap();
+        let loaded: LeagueSeason = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(loaded, season);
+        let mut old = saved;
+        for key in ["schedule_options", "playoff_options"] {
+            old.as_object_mut().unwrap().remove(key);
+        }
+        let loaded: LeagueSeason = serde_json::from_value(old).unwrap();
+        assert_eq!((loaded.schedule_options(), loaded.playoff_options()), (None, None));
+        assert_eq!(loaded.weeks(), season.weeks());
+    }
+
+    #[test]
+    fn test_schedule_refuses_a_team_in_no_division() {
+        let mut season = season_with_conferences(2, 2);
+        season.add_team(4, FootballTeam::new()).unwrap();
+        let refusal = Err(format!("Team 4 ({}) is not in any division", FootballTeam::new().name()));
+        assert_eq!(season.check_schedule_options(&LeagueSeasonScheduleOptions::new()), refusal);
+        let mut rng = StdRng::seed_from_u64(1);
+        assert_eq!(season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng), refusal);
+        assert!(season.weeks().is_empty());
+
+        // Without conferences every team is scheduled, in the default one
+        let season = season_of(4);
+        assert_eq!(season.check_schedule_options(&LeagueSeasonScheduleOptions::new()), Ok(()));
     }
 
     fn conference_options(per_conference: usize) -> LeagueSeasonPlayoffOptions {

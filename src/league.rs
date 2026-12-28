@@ -431,6 +431,51 @@ impl League {
         Ok(())
     }
 
+    /// Start the next season using the same settings and structure as a
+    /// previous season
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::League;
+    /// use fbsim_core::league::season::{LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions};
+    ///
+    /// // A season of 4 teams, played to the end
+    /// let mut rng = rand::thread_rng();
+    /// let mut my_league = League::new();
+    /// my_league.add_season().unwrap();
+    /// for id in 0..4 {
+    ///     my_league.add_team();
+    ///     my_league.add_season_team(id, FootballTeam::new()).unwrap();
+    /// }
+    /// my_league.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+    /// my_league.sim(&mut rng).unwrap();
+    /// let season = my_league.current_season_mut().as_mut().unwrap();
+    /// season.generate_playoffs(LeagueSeasonPlayoffOptions::new(), &mut rng).unwrap();
+    /// season.sim_playoffs(&mut rng).unwrap();
+    /// let year = *season.year();
+    ///
+    /// // The next season starts with the same teams
+    /// my_league.add_season_from(year).unwrap();
+    /// let season = my_league.current_season().as_ref().unwrap();
+    /// assert_eq!(*season.year(), year + 1);
+    /// assert_eq!(season.teams().len(), 4);
+    /// ```
+    pub fn add_season_from(&mut self, year: usize) -> Result<(), String> {
+        let source = self
+            .season(year)
+            .ok_or_else(|| format!("No season found with year {}", year))?
+            .clone();
+        self.add_season()?;
+        let new_year = *self
+            .current_season
+            .as_ref()
+            .ok_or("Failed to create the new season")?
+            .year();
+        self.current_season = Some(source.copy_for_year(new_year));
+        Ok(())
+    }
+
     /// Adds a `FootballTeam` to a `LeagueSeason`, and corresponds the
     /// `FootballTeam` to the `LeagueTeam` with the given team ID
     ///
@@ -921,6 +966,7 @@ mod tests {
     use rand::SeedableRng;
     use rand::rngs::StdRng;
     use crate::league::season::LeagueSeasonPlayoffOptions;
+    use crate::league::season::conference::{LeagueConference, LeagueDivision};
 
     fn team(name: &str) -> FootballTeam {
         FootballTeam::from_overalls(name, "TM", 60, 60).unwrap()
@@ -956,5 +1002,65 @@ mod tests {
         assert_eq!(league.latest_team(2).unwrap().name(), "First 2");
         assert!(league.latest_team(4).is_none());
         assert!(league.latest_team(9).is_none());
+    }
+
+    /// Play the current season to the end
+    fn play_season(league: &mut League, rng: &mut StdRng, playoffs: LeagueSeasonPlayoffOptions) {
+        league.generate_schedule(LeagueSeasonScheduleOptions::new(), rng).unwrap();
+        league.sim(rng).unwrap();
+        let season = league.current_season_mut().as_mut().unwrap();
+        season.generate_playoffs(playoffs, rng).unwrap();
+        season.sim_playoffs(rng).unwrap();
+    }
+
+    #[test]
+    fn test_add_season_from() {
+        let mut rng = StdRng::seed_from_u64(2);
+        let mut league = League::new();
+        league.add_season().unwrap();
+        for id in 0..4 {
+            league.add_team();
+            league.add_season_team(id, team(&format!("Team {}", id))).unwrap();
+        }
+        let mut conference = LeagueConference::with_name("North");
+        let mut division = LeagueDivision::with_name("East");
+        for id in 0..4 {
+            division.add_team(id).unwrap();
+        }
+        conference.add_division(division).unwrap();
+        league.current_season_mut().as_mut().unwrap().add_conference(conference).unwrap();
+        let mut playoffs = LeagueSeasonPlayoffOptions::new();
+        playoffs.num_playoff_teams = 2;
+        play_season(&mut league, &mut rng, playoffs.clone());
+        let first = league.current_season().as_ref().unwrap().clone();
+        let year = *first.year();
+
+        // A copy starts with the teams, conferences and playoff format, and
+        // nothing played
+        assert_eq!(league.add_season_from(1900), Err(String::from("No season found with year 1900")));
+        league.add_season_from(year).unwrap();
+        let copy = league.current_season().as_ref().unwrap();
+        assert_eq!(*copy.year(), year + 1);
+        assert_eq!(copy.teams(), first.teams());
+        assert_eq!(copy.conferences(), first.conferences());
+        assert_eq!(copy.playoff_options(), Some(&playoffs));
+        assert_eq!(copy.schedule_options(), None);
+        assert!(copy.weeks().is_empty());
+        assert!(!copy.playoffs().started());
+        assert_eq!(league.seasons().len(), 1);
+
+        // Refused while the current season is in progress, as add_season is
+        league.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        assert_eq!(league.add_season_from(year), league.add_season());
+
+        // An archived season can be copied too
+        league.sim(&mut rng).unwrap();
+        let season = league.current_season_mut().as_mut().unwrap();
+        season.generate_playoffs(playoffs, &mut rng).unwrap();
+        season.sim_playoffs(&mut rng).unwrap();
+        league.add_season_from(year).unwrap();
+        let copy = league.current_season().as_ref().unwrap();
+        assert_eq!(*copy.year(), year + 2);
+        assert_eq!(copy.teams(), first.teams());
     }
 }

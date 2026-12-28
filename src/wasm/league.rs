@@ -100,6 +100,31 @@ impl WasmLeague {
         self.inner.add_season().map_err(|e| JsError::new(&e))
     }
 
+    /// Start the next season using the same settings and structure as a
+    /// previous season
+    #[wasm_bindgen(js_name = "addSeasonFrom")]
+    pub fn add_season_from(&mut self, year: usize) -> Result<(), JsError> {
+        self.inner.add_season_from(year).map_err(|e| JsError::new(&e))
+    }
+
+    /// The team that won the championship of the season of the given year;
+    /// undefined until it is played. Errors for a year with no season.
+    #[wasm_bindgen(js_name = "seasonChampion")]
+    pub fn season_champion(&self, year: usize) -> Result<Option<usize>, JsError> {
+        self.inner
+            .season(year)
+            .map(|season| season.champion())
+            .ok_or_else(|| JsError::new(&format!("No season found with year {}", year)))
+    }
+
+    /// Sets the current season's playoff options ahead of generating the
+    /// playoffs. Errors once the playoffs are generated, or for options
+    /// `checkPlayoffOptions` refuses.
+    #[wasm_bindgen(js_name = "setPlayoffOptions")]
+    pub fn set_playoff_options(&mut self, options: LeagueSeasonPlayoffOptions) -> Result<(), JsError> {
+        self.season_mut()?.set_playoff_options(options).map_err(|e| JsError::new(&e))
+    }
+
     /// Returns the current season as a JSON object, or `undefined` if none.
     #[wasm_bindgen(getter, js_name = "currentSeason", unchecked_return_type = "LeagueSeasonData | undefined")]
     pub fn current_season(&self) -> Result<JsValue, JsError> {

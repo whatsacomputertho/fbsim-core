@@ -72,6 +72,30 @@ impl WasmLeagueSeason {
         self.inner.complete()
     }
 
+    /// Gets the options used to generate the schedule
+    #[wasm_bindgen(getter, js_name = "scheduleOptions")]
+    pub fn schedule_options(&self) -> Option<LeagueSeasonScheduleOptions> {
+        self.inner.schedule_options().cloned()
+    }
+
+    /// Gets the options used to generate the playoffs, or set ahead of time
+    #[wasm_bindgen(getter, js_name = "playoffOptions")]
+    pub fn playoff_options(&self) -> Option<LeagueSeasonPlayoffOptions> {
+        self.inner.playoff_options().cloned()
+    }
+
+    /// Sets the playoff options ahead of generating the playoffs
+    #[wasm_bindgen(js_name = "setPlayoffOptions")]
+    pub fn set_playoff_options(&mut self, options: LeagueSeasonPlayoffOptions) -> Result<(), JsError> {
+        self.inner.set_playoff_options(options).map_err(|e| JsError::new(&e))
+    }
+
+    /// The team that won the championship; undefined until it is played.
+    #[wasm_bindgen(getter)]
+    pub fn champion(&self) -> Option<usize> {
+        self.inner.champion()
+    }
+
     // ---------------------------------------------------------------
     // Team Management
     // ---------------------------------------------------------------
