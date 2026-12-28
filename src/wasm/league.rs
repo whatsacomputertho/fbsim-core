@@ -197,6 +197,15 @@ impl WasmLeague {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Validates schedule options against the league size and sructure
+    #[wasm_bindgen(js_name = "checkScheduleOptions")]
+    pub fn check_schedule_options(
+        &self,
+        options: LeagueSeasonScheduleOptions,
+    ) -> Result<Option<String>, JsError> {
+        Ok(self.season()?.check_schedule_options(&options).err())
+    }
+
     /// Generates the schedule for the current season.
     #[wasm_bindgen(js_name = "generateSchedule")]
     pub fn generate_schedule(

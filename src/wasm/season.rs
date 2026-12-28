@@ -132,6 +132,12 @@ impl WasmLeagueSeason {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Validate schedule options against the league size and sructure
+    #[wasm_bindgen(js_name = "checkScheduleOptions")]
+    pub fn check_schedule_options(&self, options: LeagueSeasonScheduleOptions) -> Option<String> {
+        self.inner.check_schedule_options(&options).err()
+    }
+
     /// Generates the regular season schedule.
     ///
     /// `options` is a plain JS object matching `LeagueSeasonScheduleOptions`

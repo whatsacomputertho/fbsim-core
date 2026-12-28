@@ -1062,9 +1062,92 @@ impl LeagueSeason {
             || self.conferences.iter().any(|c| c.divisions().len() > 1)
     }
 
-    /// Generate a schedule for the season.  The generated schedule is a round
-    /// robin schedule in which each team plays an equal number of home and
-    /// away games, and in which each team plays each other twice.
+    /// Validate schedule options against the league size and sructure
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    ///
+    /// // A season of 4 teams takes 3 to 9 weeks
+    /// let mut my_league_season = LeagueSeason::new();
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new()).unwrap();
+    /// }
+    /// let mut options = LeagueSeasonScheduleOptions::new();
+    /// options.weeks = Some(9);
+    /// assert!(my_league_season.check_schedule_options(&options).is_ok());
+    /// options.weeks = Some(10);
+    /// assert!(my_league_season.check_schedule_options(&options).is_err());
+    /// ```
+    pub fn check_schedule_options(&self, options: &LeagueSeasonScheduleOptions) -> Result<(), String> {
+        // Divisions within each conference must be of equal size
+        for conference in &self.conferences {
+            let div_sizes: Vec<usize> = conference.divisions().iter()
+                .map(|d| d.num_teams())
+                .collect();
+            if let Some(&first) = div_sizes.first() {
+                if div_sizes.iter().any(|&s| s != first) {
+                    return Err(format!(
+                        "Conference '{}' has divisions of unequal size: {:?}",
+                        conference.name(), div_sizes
+                    ));
+                }
+            }
+        }
+
+        // At least 4 teams
+        let num_teams = self.teams.len();
+        if num_teams < 4 {
+            return Err(format!(
+                "Less than 4 teams, not enough teams to generate a schedule: {}",
+                num_teams
+            ));
+        }
+
+        // A structured schedule reads only the game counts
+        if self.needs_structured_scheduling() {
+            return Ok(());
+        }
+
+        // A round robin needs an even number of teams
+        if !num_teams.is_multiple_of(2) {
+            return Err(format!(
+                "Odd number of teams, cannot generate a schedule: {}",
+                num_teams
+            ));
+        }
+
+        // The number of weeks must be between the prescribed min and max
+        let num_weeks = options.weeks.unwrap_or((num_teams - 1) * 2);
+        let max_num_weeks = (num_teams - 1) * 3;
+        if num_weeks > max_num_weeks {
+            return Err(format!(
+                "Schedule can involve teams playing each other team at most 3 times ({} games): {} given",
+                max_num_weeks, num_weeks
+            ));
+        }
+        if num_weeks < (num_teams - 1) {
+            return Err(format!(
+                "Schedule must involve teams playing each other team at least 1 time ({} games): {} given",
+                num_teams - 1, num_weeks
+            ));
+        }
+
+        // The shift must be at most the number of weeks
+        if let Some(shift) = options.shift {
+            if shift > num_weeks {
+                return Err(format!(
+                    "Shift ({}) must be less than the number of weeks ({})",
+                    shift, num_weeks
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Generate the season schedule
     ///
     /// ### Example
     /// ```
@@ -1086,24 +1169,16 @@ impl LeagueSeason {
     /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng);
     /// ```
     pub fn generate_schedule(&mut self, options: LeagueSeasonScheduleOptions, rng: &mut impl Rng) -> Result<(), String> {
+        // Check to make sure the season has not already started, then the
+        // options, before changing anything
+        if self.started() {
+            return Err("Season has already started, cannot re-generate schedule".to_string());
+        }
+        self.check_schedule_options(&options)?;
+
         // If no conferences defined, create default single conference with all teams
         if self.conferences.is_empty() {
             self.create_default_conference();
-        }
-
-        // Validate that divisions within each conference are of equal size
-        for conference in &self.conferences {
-            let div_sizes: Vec<usize> = conference.divisions().iter()
-                .map(|d| d.num_teams())
-                .collect();
-            if let Some(&first) = div_sizes.first() {
-                if div_sizes.iter().any(|&s| s != first) {
-                    return Err(format!(
-                        "Conference '{}' has divisions of unequal size: {:?}",
-                        conference.name(), div_sizes
-                    ));
-                }
-            }
         }
 
         // Route to appropriate schedule generation method
@@ -1116,71 +1191,10 @@ impl LeagueSeason {
 
     /// Generate a simple round-robin schedule (existing algorithm)
     fn generate_round_robin_schedule(&mut self, options: LeagueSeasonScheduleOptions, rng: &mut impl Rng) -> Result<(), String> {
-        // Check whether there are at least 4 teams, an even number of teams
+        // The options were checked by check_schedule_options
         let num_teams = self.teams.len();
-        if num_teams < 4 {
-            return Err(
-                format!(
-                    "Less than 4 teams, not enough teams to generate a schedule: {}",
-                    num_teams
-                )
-            );
-        }
-        if !num_teams.is_multiple_of(2) {
-            return Err(
-                format!(
-                    "Odd number of teams, cannot generate a schedule: {}",
-                    num_teams
-                )
-            )
-        }
-
-        // Check whether the number of weeks is between the prescribed min and max
-        let num_weeks = match options.weeks {
-            Some(weeks) => weeks,
-            None => (num_teams - 1) * 2,
-        };
-        let max_num_weeks = (num_teams - 1) * 3;
-        if num_weeks > max_num_weeks {
-            return Err(
-                format!(
-                    "Schedule can involve teams playing each other team at most 3 times ({} games): {} given",
-                    max_num_weeks, num_weeks
-                )
-            )
-        }
-        if num_weeks < (num_teams - 1) {
-            return Err(
-                format!(
-                    "Schedule must involve teams playing each other team at least 1 time ({} games): {} given",
-                    num_teams, num_weeks
-                )
-            )
-        }
-
-        // Get the shift option value, error if it is invalid
-        let shift = match options.shift {
-            Some(s) => {
-                if s > num_weeks {
-                    return Err(
-                        format!(
-                            "Shift ({}) must be less than the number of weeks ({})",
-                            s, num_weeks
-                        )
-                    )
-                } else {
-                    s
-                }
-            },
-            None => 0
-        };
-
-        // Check to make sure the season has not already started
-        if self.started() {
-            return Err(
-                "Season has already started, cannot re-generate schedule".to_string()
-            )
-        }
+        let num_weeks = options.weeks.unwrap_or((num_teams - 1) * 2);
+        let shift = options.shift.unwrap_or(0);
 
         // If the schedule is already non-empty then empty it before re-gen
         if !self.weeks.is_empty() {
@@ -1265,17 +1279,6 @@ impl LeagueSeason {
 
     /// Generate a conference-aware structured schedule
     fn generate_structured_schedule(&mut self, options: LeagueSeasonScheduleOptions, rng: &mut impl Rng) -> Result<(), String> {
-        // Validate basic requirements
-        let num_teams = self.teams.len();
-        if num_teams < 4 {
-            return Err(format!("Less than 4 teams, not enough teams to generate a schedule: {}", num_teams));
-        }
-
-        // Check to make sure the season has not already started
-        if self.started() {
-            return Err("Season has already started, cannot re-generate schedule".to_string());
-        }
-
         // Clear existing schedule
         if !self.weeks.is_empty() {
             self.weeks.clear();
@@ -3928,6 +3931,90 @@ mod tests {
         assert_eq!(
             season.assign_team(1, 1, 0),
             Err(format!("Cannot place team 1 for season {}: schedule already generated", year))
+        );
+    }
+
+    fn season_of(num_teams: usize) -> LeagueSeason {
+        let mut season = LeagueSeason::new();
+        for id in 0..num_teams {
+            season.add_team(id, FootballTeam::new()).unwrap();
+        }
+        season
+    }
+
+    fn weeks(weeks: usize) -> LeagueSeasonScheduleOptions {
+        LeagueSeasonScheduleOptions { weeks: Some(weeks), ..LeagueSeasonScheduleOptions::new() }
+    }
+
+    #[test]
+    fn test_check_schedule_options_round_robin() {
+        let defaults = LeagueSeasonScheduleOptions::new();
+        assert_eq!(
+            season_of(3).check_schedule_options(&defaults),
+            Err(String::from("Less than 4 teams, not enough teams to generate a schedule: 3"))
+        );
+        assert_eq!(
+            season_of(5).check_schedule_options(&defaults),
+            Err(String::from("Odd number of teams, cannot generate a schedule: 5"))
+        );
+
+        // 4 teams: 3 to 9 weeks, 6 by default, a shift of at most the weeks
+        let season = season_of(4);
+        assert_eq!(season.check_schedule_options(&defaults), Ok(()));
+        assert_eq!(season.check_schedule_options(&weeks(3)), Ok(()));
+        assert_eq!(season.check_schedule_options(&weeks(9)), Ok(()));
+        assert_eq!(
+            season.check_schedule_options(&weeks(2)),
+            Err(String::from(
+                "Schedule must involve teams playing each other team at least 1 time (3 games): 2 given"
+            ))
+        );
+        assert_eq!(
+            season.check_schedule_options(&weeks(10)),
+            Err(String::from(
+                "Schedule can involve teams playing each other team at most 3 times (9 games): 10 given"
+            ))
+        );
+        let shifted = LeagueSeasonScheduleOptions { shift: Some(7), ..LeagueSeasonScheduleOptions::new() };
+        assert_eq!(
+            season.check_schedule_options(&shifted),
+            Err(String::from("Shift (7) must be less than the number of weeks (6)"))
+        );
+    }
+
+    #[test]
+    fn test_check_schedule_options_structured() {
+        // A structured schedule ignores the weeks
+        let mut season = season_with_conferences(2, 2);
+        assert_eq!(season.check_schedule_options(&weeks(100)), Ok(()));
+
+        // Its divisions must be of equal size in each conference
+        season.conferences_mut()[1].add_division(LeagueDivision::new()).unwrap();
+        assert_eq!(
+            season.check_schedule_options(&LeagueSeasonScheduleOptions::new()),
+            Err(String::from("Conference '' has divisions of unequal size: [2, 0]"))
+        );
+    }
+
+    #[test]
+    fn test_generate_schedule_refusal_leaves_season_unchanged() {
+        // Refused before the default conference is created
+        let mut season = season_of(3);
+        let mut rng = StdRng::seed_from_u64(1);
+        assert!(season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).is_err());
+        assert!(season.conferences().is_empty());
+        assert!(season.weeks().is_empty());
+
+        // Once the season has started, options that pass the check are
+        // still refused
+        let mut season = season_of(4);
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        season.sim_week(0, &mut rng).unwrap();
+        let options = LeagueSeasonScheduleOptions::new();
+        assert_eq!(season.check_schedule_options(&options), Ok(()));
+        assert_eq!(
+            season.generate_schedule(options, &mut rng),
+            Err(String::from("Season has already started, cannot re-generate schedule"))
         );
     }
 
