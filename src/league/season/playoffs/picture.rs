@@ -1327,7 +1327,8 @@ mod tests {
     fn assert_agrees_with_bracket(season: &LeagueSeason, options: &LeagueSeasonPlayoffOptions) {
         let picture = season.playoff_picture(options).unwrap();
         let mut generated = season.clone();
-        generated.generate_playoffs(options.clone(), &mut StdRng::seed_from_u64(2)).unwrap();
+        generated.set_playoff_options(options.clone()).unwrap();
+        generated.generate_playoffs(&mut StdRng::seed_from_u64(2)).unwrap();
         let playoffs = generated.playoffs();
         for entry in picture.entries() {
             let seed = match entry.status() {

@@ -117,9 +117,8 @@ impl WasmLeague {
             .ok_or_else(|| JsError::new(&format!("No season found with year {}", year)))
     }
 
-    /// Sets the current season's playoff options ahead of generating the
-    /// playoffs. Errors once the playoffs are generated, or for options
-    /// `checkPlayoffOptions` refuses.
+    /// Sets the current season's playoff options before the first playoff
+    /// game is played
     #[wasm_bindgen(js_name = "setPlayoffOptions")]
     pub fn set_playoff_options(&mut self, options: LeagueSeasonPlayoffOptions) -> Result<(), JsError> {
         self.season_mut()?.set_playoff_options(options).map_err(|e| JsError::new(&e))
@@ -321,14 +320,11 @@ impl WasmLeague {
     // Current Season Playoffs
     // ---------------------------------------------------------------
 
-    /// Generates the current season's playoff bracket.
+    /// Generates the current season's playoff bracket using the season's
+    /// stored playoff options
     #[wasm_bindgen(js_name = "generatePlayoffs")]
-    pub fn generate_playoffs(
-        &mut self,
-        options: LeagueSeasonPlayoffOptions,
-        rng: &mut WasmRng,
-    ) -> Result<(), JsError> {
-        self.season_mut()?.generate_playoffs(options, rng.inner_mut()).map_err(|e| JsError::new(&e))
+    pub fn generate_playoffs(&mut self, rng: &mut WasmRng) -> Result<(), JsError> {
+        self.season_mut()?.generate_playoffs(rng.inner_mut()).map_err(|e| JsError::new(&e))
     }
 
     /// Returns a playoff preview given playoff options

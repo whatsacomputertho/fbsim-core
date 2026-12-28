@@ -78,13 +78,13 @@ impl WasmLeagueSeason {
         self.inner.schedule_options().cloned()
     }
 
-    /// Gets the options used to generate the playoffs, or set ahead of time
+    /// Gets the season's playoff options
     #[wasm_bindgen(getter, js_name = "playoffOptions")]
     pub fn playoff_options(&self) -> Option<LeagueSeasonPlayoffOptions> {
         self.inner.playoff_options().cloned()
     }
 
-    /// Sets the playoff options ahead of generating the playoffs
+    /// Sets the season's playoff options
     #[wasm_bindgen(js_name = "setPlayoffOptions")]
     pub fn set_playoff_options(&mut self, options: LeagueSeasonPlayoffOptions) -> Result<(), JsError> {
         self.inner.set_playoff_options(options).map_err(|e| JsError::new(&e))
@@ -261,17 +261,12 @@ impl WasmLeagueSeason {
     // Playoff Generation & Simulation
     // ---------------------------------------------------------------
 
-    /// Generates the playoff bracket.
-    ///
-    /// `options` is a plain JS object matching `LeagueSeasonPlayoffOptions`.
+    /// Generates the season's playoff bracket using the season's playoff
+    /// options
     #[wasm_bindgen(js_name = "generatePlayoffs")]
-    pub fn generate_playoffs(
-        &mut self,
-        options: LeagueSeasonPlayoffOptions,
-        rng: &mut WasmRng,
-    ) -> Result<(), JsError> {
+    pub fn generate_playoffs(&mut self, rng: &mut WasmRng) -> Result<(), JsError> {
         self.inner
-            .generate_playoffs(options, rng.inner_mut())
+            .generate_playoffs(rng.inner_mut())
             .map_err(|e| JsError::new(&e))
     }
 
@@ -555,9 +550,6 @@ impl WasmLeagueSeason {
 }
 
 /// Returns the default playoff options.
-///
-/// Any option left out of the options passed to `generatePlayoffs` or
-/// `checkPlayoffOptions` takes the value given here.
 #[wasm_bindgen(js_name = "defaultPlayoffOptions")]
 pub fn default_playoff_options() -> LeagueSeasonPlayoffOptions {
     LeagueSeasonPlayoffOptions::default()

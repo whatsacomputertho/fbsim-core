@@ -451,7 +451,8 @@ impl League {
     /// my_league.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
     /// my_league.sim(&mut rng).unwrap();
     /// let season = my_league.current_season_mut().as_mut().unwrap();
-    /// season.generate_playoffs(LeagueSeasonPlayoffOptions::new(), &mut rng).unwrap();
+    /// season.set_playoff_options(LeagueSeasonPlayoffOptions::new()).unwrap();
+    /// season.generate_playoffs(&mut rng).unwrap();
     /// season.sim_playoffs(&mut rng).unwrap();
     /// let year = *season.year();
     ///
@@ -988,7 +989,8 @@ mod tests {
         league.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
         league.sim(&mut rng).unwrap();
         let season = league.current_season_mut().as_mut().unwrap();
-        season.generate_playoffs(LeagueSeasonPlayoffOptions::new(), &mut rng).unwrap();
+        season.set_playoff_options(LeagueSeasonPlayoffOptions::new()).unwrap();
+        season.generate_playoffs(&mut rng).unwrap();
         season.sim_playoffs(&mut rng).unwrap();
 
         // The current season: teams 0 and 1 only, team 0 renamed
@@ -1009,7 +1011,8 @@ mod tests {
         league.generate_schedule(LeagueSeasonScheduleOptions::new(), rng).unwrap();
         league.sim(rng).unwrap();
         let season = league.current_season_mut().as_mut().unwrap();
-        season.generate_playoffs(playoffs, rng).unwrap();
+        season.set_playoff_options(playoffs).unwrap();
+        season.generate_playoffs(rng).unwrap();
         season.sim_playoffs(rng).unwrap();
     }
 
@@ -1056,7 +1059,8 @@ mod tests {
         // An archived season can be copied too
         league.sim(&mut rng).unwrap();
         let season = league.current_season_mut().as_mut().unwrap();
-        season.generate_playoffs(playoffs, &mut rng).unwrap();
+        season.set_playoff_options(playoffs).unwrap();
+        season.generate_playoffs(&mut rng).unwrap();
         season.sim_playoffs(&mut rng).unwrap();
         league.add_season_from(year).unwrap();
         let copy = league.current_season().as_ref().unwrap();

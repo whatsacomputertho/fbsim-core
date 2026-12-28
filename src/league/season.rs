@@ -573,8 +573,7 @@ impl LeagueSeason {
         self.schedule_options.as_ref()
     }
 
-    /// The season's playoff options: those its playoffs were generated
-    /// with, or those set ahead of time by `set_playoff_options`
+    /// Get the season's playoff options
     ///
     /// ### Example
     /// ```
@@ -587,11 +586,8 @@ impl LeagueSeason {
         self.playoff_options.as_ref()
     }
 
-    /// Set the season's playoff options ahead of generating the playoffs
-    ///
-    /// Refused once the playoffs are generated, and for options
-    /// `check_playoff_options` refuses. `generate_playoffs` still takes its
-    /// own options, and stores them.
+    /// Set the season's playoff options before the first playoff game has been
+    /// played
     ///
     /// ### Example
     /// ```
@@ -609,13 +605,16 @@ impl LeagueSeason {
     /// assert_eq!(my_league_season.playoff_options(), Some(&options));
     /// ```
     pub fn set_playoff_options(&mut self, options: LeagueSeasonPlayoffOptions) -> Result<(), String> {
-        if !self.playoffs.conference_brackets().is_empty() {
+        if self.playoffs.started() {
             return Err(format!(
-                "Cannot set the playoff options for season {}: playoffs already generated",
+                "Cannot set the playoff options for season {}: playoffs already started",
                 self.year
             ));
         }
         self.check_playoff_options(&options)?;
+        if self.playoff_options.as_ref() != Some(&options) {
+            self.playoffs = LeagueSeasonPlayoffs::new();
+        }
         self.playoff_options = Some(options);
         Ok(())
     }
@@ -2375,7 +2374,8 @@ impl LeagueSeason {
     /// // Generate playoffs with 4 teams
     /// let mut playoff_options = LeagueSeasonPlayoffOptions::new();
     /// playoff_options.num_playoff_teams = 4;
-    /// my_league_season.generate_playoffs(playoff_options, &mut rng);
+    /// my_league_season.set_playoff_options(playoff_options).unwrap();
+    /// my_league_season.generate_playoffs(&mut rng);
     ///
     /// // Simulate the playoffs
     /// my_league_season.sim_playoffs(&mut rng);
@@ -2607,7 +2607,7 @@ impl LeagueSeason {
         Ok(())
     }
 
-    /// Generate the playoffs
+    /// Generate the playoffs using the league's stored playoff options
     ///
     /// ### Example (single bracket)
     /// ```
@@ -2635,7 +2635,8 @@ impl LeagueSeason {
     /// // Generate playoffs with 4 teams
     /// let mut options = LeagueSeasonPlayoffOptions::new();
     /// options.num_playoff_teams = 4;
-    /// let res = my_league_season.generate_playoffs(options, &mut rng);
+    /// my_league_season.set_playoff_options(options).unwrap();
+    /// let res = my_league_season.generate_playoffs(&mut rng);
     /// assert!(res.is_ok());
     /// ```
     ///
@@ -2681,12 +2682,15 @@ impl LeagueSeason {
     /// options.use_conference_brackets = true;
     /// options.playoff_teams_per_conference = 2;
     /// options.division_winners_guaranteed = true;
-    /// let res = my_league_season.generate_playoffs(options, &mut rng);
+    /// my_league_season.set_playoff_options(options).unwrap();
+    /// let res = my_league_season.generate_playoffs(&mut rng);
     /// assert!(res.is_ok());
     /// ```
-    pub fn generate_playoffs(&mut self, options: LeagueSeasonPlayoffOptions, rng: &mut impl Rng) -> Result<(), String> {
-        self.playoffs = self.new_playoffs(options.clone(), rng)?;
-        self.playoff_options = Some(options);
+    pub fn generate_playoffs(&mut self, rng: &mut impl Rng) -> Result<(), String> {
+        let options = self.playoff_options.clone().ok_or_else(|| {
+            format!("Cannot generate playoffs: No playoff options set for season {}", self.year)
+        })?;
+        self.playoffs = self.new_playoffs(options, rng)?;
         Ok(())
     }
 
@@ -2822,7 +2826,8 @@ impl LeagueSeason {
     /// // Generate playoffs with 4 teams, simulate the first round
     /// let mut playoff_options = LeagueSeasonPlayoffOptions::new();
     /// playoff_options.num_playoff_teams = 4;
-    /// let _ = my_league_season.generate_playoffs(playoff_options, &mut rng);
+    /// my_league_season.set_playoff_options(playoff_options).unwrap();
+    /// let _ = my_league_season.generate_playoffs(&mut rng);
     /// let _ = my_league_season.sim_playoff_round(0, &mut rng);
     ///
     /// // Generate the next round of the playoffs
@@ -2895,7 +2900,8 @@ impl LeagueSeason {
     /// // Generate playoffs with 4 teams
     /// let mut playoff_options = LeagueSeasonPlayoffOptions::new();
     /// playoff_options.num_playoff_teams = 4;
-    /// my_league_season.generate_playoffs(playoff_options, &mut rng);
+    /// my_league_season.set_playoff_options(playoff_options).unwrap();
+    /// my_league_season.generate_playoffs(&mut rng);
     ///
     /// // Simulate the first playoff matchup in conference bracket 0
     /// let res = my_league_season.sim_playoff_matchup(0, 0, 0, &mut rng);
@@ -3022,7 +3028,8 @@ impl LeagueSeason {
     /// options.use_conference_brackets = true;
     /// options.playoff_teams_per_conference = 2;
     /// options.division_winners_guaranteed = true;
-    /// let _ = my_league_season.generate_playoffs(options, &mut rng);
+    /// my_league_season.set_playoff_options(options).unwrap();
+    /// let _ = my_league_season.generate_playoffs(&mut rng);
     /// let _ = my_league_season.sim_playoff_round(0, &mut rng);
     ///
     /// // Generate the winners bracket
@@ -3155,7 +3162,8 @@ impl LeagueSeason {
     /// options.use_conference_brackets = true;
     /// options.playoff_teams_per_conference = 2;
     /// options.division_winners_guaranteed = true;
-    /// let _ = my_league_season.generate_playoffs(options, &mut rng);
+    /// my_league_season.set_playoff_options(options).unwrap();
+    /// let _ = my_league_season.generate_playoffs(&mut rng);
     /// let _ = my_league_season.sim_playoff_round(0, &mut rng);
     ///
     /// // Generate the winners bracket
@@ -3289,7 +3297,8 @@ impl LeagueSeason {
     /// // Generate playoffs with 4 teams
     /// let mut playoff_options = LeagueSeasonPlayoffOptions::new();
     /// playoff_options.num_playoff_teams = 4;
-    /// my_league_season.generate_playoffs(playoff_options, &mut rng);
+    /// my_league_season.set_playoff_options(playoff_options).unwrap();
+    /// my_league_season.generate_playoffs(&mut rng);
     ///
     /// // Simulate a single play of the first playoff matchup
     /// let res = my_league_season.sim_playoff_play(0, 0, 0, &mut rng);
@@ -3417,7 +3426,8 @@ impl LeagueSeason {
     /// // Generate playoffs with 4 teams
     /// let mut playoff_options = LeagueSeasonPlayoffOptions::new();
     /// playoff_options.num_playoff_teams = 4;
-    /// my_league_season.generate_playoffs(playoff_options, &mut rng);
+    /// my_league_season.set_playoff_options(playoff_options).unwrap();
+    /// my_league_season.generate_playoffs(&mut rng);
     ///
     /// // Simulate the first round of conference bracket 0
     /// let res = my_league_season.sim_playoff_conference_round(0, 0, &mut rng);
@@ -3521,7 +3531,8 @@ impl LeagueSeason {
     /// options.use_conference_brackets = true;
     /// options.playoff_teams_per_conference = 2;
     /// options.division_winners_guaranteed = true;
-    /// let _ = my_league_season.generate_playoffs(options, &mut rng);
+    /// my_league_season.set_playoff_options(options).unwrap();
+    /// let _ = my_league_season.generate_playoffs(&mut rng);
     /// let _ = my_league_season.sim_playoff_round(0, &mut rng);
     ///
     /// // Generate the winners bracket
@@ -3615,7 +3626,8 @@ impl LeagueSeason {
     /// // Generate playoffs with 4 teams
     /// let mut playoff_options = LeagueSeasonPlayoffOptions::new();
     /// playoff_options.num_playoff_teams = 4;
-    /// my_league_season.generate_playoffs(playoff_options, &mut rng);
+    /// my_league_season.set_playoff_options(playoff_options).unwrap();
+    /// my_league_season.generate_playoffs(&mut rng);
     ///
     /// // Simulate the first playoff round
     /// let res = my_league_season.sim_playoff_round(0, &mut rng);
@@ -3683,7 +3695,8 @@ impl LeagueSeason {
     /// // Generate playoffs with 4 teams
     /// let mut playoff_options = LeagueSeasonPlayoffOptions::new();
     /// playoff_options.num_playoff_teams = 4;
-    /// my_league_season.generate_playoffs(playoff_options, &mut rng);
+    /// my_league_season.set_playoff_options(playoff_options).unwrap();
+    /// my_league_season.generate_playoffs(&mut rng);
     ///
     /// // Simulate all playoffs
     /// let res = my_league_season.sim_playoffs(&mut rng);
@@ -4389,7 +4402,8 @@ mod tests {
         let preview = season.preview_playoffs(&options).unwrap();
         assert_eq!(season.playoffs(), &LeagueSeasonPlayoffs::new());
 
-        season.generate_playoffs(options, &mut StdRng::seed_from_u64(99)).unwrap();
+        season.set_playoff_options(options).unwrap();
+        season.generate_playoffs(&mut StdRng::seed_from_u64(99)).unwrap();
         let playoffs = season.playoffs();
         assert_eq!(preview.num_teams(), playoffs.num_teams());
         for id in 0..season.teams().len() {
@@ -4419,7 +4433,7 @@ mod tests {
         too_many.num_playoff_teams = 7;
         assert_eq!(
             season.preview_playoffs(&too_many).err(),
-            season.clone().generate_playoffs(too_many, &mut rng).err()
+            season.clone().set_playoff_options(too_many).err()
         );
         assert_preview_matches(season, options);
     }
@@ -4522,7 +4536,7 @@ mod tests {
         assert_eq!(season.set_playoff_options(too_many.clone()), season.check_playoff_options(&too_many));
         assert_eq!(season.playoff_options(), Some(&early));
 
-        // Generating keeps the options it was given
+        // Generating uses the options set, and refuses without them
         let mut schedule = LeagueSeasonScheduleOptions::new();
         schedule.shift = Some(1);
         season.generate_schedule(schedule.clone(), &mut rng).unwrap();
@@ -4530,11 +4544,23 @@ mod tests {
         season.sim_regular_season(&mut rng).unwrap();
         let mut playoffs = LeagueSeasonPlayoffOptions::new();
         playoffs.num_playoff_teams = 4;
-        season.generate_playoffs(playoffs.clone(), &mut rng).unwrap();
+        season.set_playoff_options(playoffs.clone()).unwrap();
+        season.generate_playoffs(&mut rng).unwrap();
         assert_eq!(season.playoff_options(), Some(&playoffs));
+
+        // Setting the same options keeps the bracket; other options clear it
+        // until it is generated again, until a playoff game is played
+        let bracket = season.playoffs().clone();
+        season.set_playoff_options(playoffs.clone()).unwrap();
+        assert_eq!(season.playoffs(), &bracket);
+        season.set_playoff_options(early.clone()).unwrap();
+        assert_eq!(season.playoffs(), &LeagueSeasonPlayoffs::new());
+        season.set_playoff_options(playoffs.clone()).unwrap();
+        season.generate_playoffs(&mut rng).unwrap();
+        season.sim_playoff_round(0, &mut rng).unwrap();
         assert_eq!(
             season.set_playoff_options(early),
-            Err(format!("Cannot set the playoff options for season {}: playoffs already generated", season.year()))
+            Err(format!("Cannot set the playoff options for season {}: playoffs already started", season.year()))
         );
 
         // The champion is known once the final is played
@@ -4641,7 +4667,8 @@ mod tests {
         // Six teams: a wild card round of four, the top two seeds waiting
         let mut options = LeagueSeasonPlayoffOptions::new();
         options.num_playoff_teams = 6;
-        season.generate_playoffs(options, &mut rng).unwrap();
+        season.set_playoff_options(options).unwrap();
+        season.generate_playoffs(&mut rng).unwrap();
         assert_eq!(season.playoffs().num_rounds(), 3);
         let wild_card = season.playoffs().conference_bracket(0).unwrap()[0].clone();
         assert_eq!(round_teams(&wild_card).len(), 4);
@@ -4687,7 +4714,8 @@ mod tests {
         }
         season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
         season.sim_regular_season(&mut rng).unwrap();
-        season.generate_playoffs(conference_options(2), &mut rng).unwrap();
+        season.set_playoff_options(conference_options(2)).unwrap();
+        season.generate_playoffs(&mut rng).unwrap();
         assert_eq!(season.playoffs().num_rounds(), 3);
 
         // The conference champions wait for the winners bracket's wild card
@@ -4720,7 +4748,8 @@ mod tests {
 
         // Each conference: a wild card game, then its final; then the
         // championship between the conference champions
-        season.generate_playoffs(conference_options(3), &mut rng).unwrap();
+        season.set_playoff_options(conference_options(3)).unwrap();
+        season.generate_playoffs(&mut rng).unwrap();
         assert_eq!(season.playoffs().num_rounds(), 3);
         for conference in 0..2 {
             for (id, team) in season.playoffs().conference_teams(conference) {
@@ -4837,13 +4866,20 @@ mod tests {
         season.sim_regular_season(&mut rng).unwrap();
 
         // 1 per conference used to pass the first check, add the teams, then
-        // fail in the bracket builder, leaving teams and no rounds
-        let res = season.generate_playoffs(conference_options(1), &mut rng);
+        // fail in the bracket builder, leaving teams and no rounds; now it is
+        // refused when set, and nothing is generated without options
+        let res = season.set_playoff_options(conference_options(1));
         assert_eq!(res, Err(String::from("Playoffs must have at least 2 teams per conference, got 1")));
+        assert_eq!(season.playoff_options(), None);
+        assert_eq!(
+            season.generate_playoffs(&mut rng),
+            Err(format!("Cannot generate playoffs: No playoff options set for season {}", season.year()))
+        );
         assert_eq!(season.playoffs(), &LeagueSeasonPlayoffs::new());
 
         // Valid options still generate afterwards
-        assert!(season.generate_playoffs(conference_options(2), &mut rng).is_ok());
+        season.set_playoff_options(conference_options(2)).unwrap();
+        assert!(season.generate_playoffs(&mut rng).is_ok());
         assert_ne!(season.playoffs(), &LeagueSeasonPlayoffs::new());
     }
 
