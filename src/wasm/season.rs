@@ -16,7 +16,7 @@ use crate::league::season::playoffs::{LeagueSeasonPlayoffs, PlayoffTeamStatus};
 use crate::game::play::Game as CoreGame;
 use crate::game::stat::OffensiveStats;
 use crate::league::season::{
-    LeagueSeason, LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions,
+    LeagueSeason, LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions, LeagueTeamSeasonResult,
 };
 use crate::wasm::conference::WasmLeagueConference;
 use crate::wasm::rng::WasmRng;
@@ -527,10 +527,16 @@ impl WasmLeagueSeason {
             .map_err(|e| JsError::new(&e))
     }
 
-    /// Returns the number of rounds the playoffs will have,
+    /// Returns the number of rounds the playoffs will have
     #[wasm_bindgen(js_name = "playoffRounds")]
     pub fn playoff_rounds(&self) -> usize {
         self.inner.playoffs().num_rounds()
+    }
+
+    /// Get a team's season result for this season
+    #[wasm_bindgen(js_name = "teamResult")]
+    pub fn team_result(&self, team_id: usize) -> Result<LeagueTeamSeasonResult, JsError> {
+        self.inner.team_result(team_id).map_err(|e| JsError::new(&e))
     }
 
     /// Returns true if a team won the championship.

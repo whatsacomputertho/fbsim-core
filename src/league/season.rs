@@ -13,7 +13,7 @@ use crate::league::season::conference::{
 };
 use crate::league::season::week::LeagueSeasonWeek;
 use crate::league::season::matchup::{LeagueSeasonMatchup, LeagueSeasonMatchups};
-use crate::league::season::playoffs::LeagueSeasonPlayoffs;
+use crate::league::season::playoffs::{LeagueSeasonPlayoffs, PlayoffTeamStatus};
 use crate::league::season::playoffs::picture::PlayoffPicture;
 use crate::game::matchup::FootballMatchupResult;
 use crate::game::play::{Game, GameSimulator};
@@ -425,6 +425,50 @@ impl LeagueSeasonPlayoffOptions {
     /// ```
     pub fn new() -> LeagueSeasonPlayoffOptions {
         LeagueSeasonPlayoffOptions::default()
+    }
+}
+
+/// # `LeagueTeamSeasonResult` struct
+///
+/// Includes a team's regular season record and playoff record and status
+#[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi))]
+#[derive(Clone, Eq, PartialEq, Debug, Serialize, Deserialize)]
+pub struct LeagueTeamSeasonResult {
+    year: usize,
+    record: LeagueTeamRecord,
+    playoff_record: LeagueTeamRecord,
+    playoffs_generated: bool,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
+    playoff_status: Option<PlayoffTeamStatus>,
+}
+
+impl LeagueTeamSeasonResult {
+    /// The year of the season
+    pub fn year(&self) -> usize {
+        self.year
+    }
+
+    /// The team's regular-season record
+    pub fn record(&self) -> &LeagueTeamRecord {
+        &self.record
+    }
+
+    /// The team's playoff record
+    pub fn playoff_record(&self) -> &LeagueTeamRecord {
+        &self.playoff_record
+    }
+
+    /// Whether the season's playoffs have been generated
+    pub fn playoffs_generated(&self) -> bool {
+        self.playoffs_generated
+    }
+
+    /// Where the team stands in the playoffs; `None` if it is not in them
+    /// (it missed them if they are generated)
+    pub fn playoff_status(&self) -> Option<&PlayoffTeamStatus> {
+        self.playoff_status.as_ref()
     }
 }
 
@@ -2343,6 +2387,46 @@ impl LeagueSeason {
             return Err(format!("No season team with ID: {}", team_id));
         }
         Ok(self.playoffs.team_in_playoffs(team_id))
+    }
+
+    /// Get the team's season result for this season
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    ///
+    /// // A season of 4 teams, its regular season played
+    /// let mut my_league_season = LeagueSeason::new();
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new()).unwrap();
+    /// }
+    /// let mut rng = rand::thread_rng();
+    /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+    /// my_league_season.sim_regular_season(&mut rng).unwrap();
+    ///
+    /// // Six games each, and no playoffs yet
+    /// let result = my_league_season.team_result(0).unwrap();
+    /// let record = result.record();
+    /// assert_eq!(record.wins() + record.losses() + record.ties(), 6);
+    /// assert!(!result.playoffs_generated());
+    /// assert!(result.playoff_status().is_none());
+    /// ```
+    pub fn team_result(&self, team_id: usize) -> Result<LeagueTeamSeasonResult, String> {
+        let record = self.team_matchups(team_id)?.record();
+        let playoff_status = if self.playoffs.team_in_playoffs(team_id) {
+            Some(self.playoffs.team_status(team_id)?)
+        } else {
+            None
+        };
+        Ok(LeagueTeamSeasonResult {
+            year: self.year,
+            record,
+            playoff_record: self.playoff_record(team_id)?,
+            playoffs_generated: self.playoffs.num_teams() > 0,
+            playoff_status,
+        })
     }
 
     /// Compute a team's playoff record

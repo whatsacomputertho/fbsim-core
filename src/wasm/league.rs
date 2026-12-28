@@ -94,6 +94,13 @@ impl WasmLeague {
         self.inner.latest_team(id).cloned()
     }
 
+    /// Get a team's season results over all of the seasons it has appeared in
+    #[wasm_bindgen(js_name = "teamSeasonResults", unchecked_return_type = "LeagueTeamSeasonResult[]")]
+    pub fn team_season_results(&self, id: usize) -> Result<JsValue, JsError> {
+        let results = self.inner.team_season_results(id).map_err(|e| JsError::new(&e))?;
+        serde_wasm_bindgen::to_value(&results).map_err(|e| JsError::new(&e.to_string()))
+    }
+
     /// Creates a new season (archives the current one if complete).
     #[wasm_bindgen(js_name = "addSeason")]
     pub fn add_season(&mut self) -> Result<(), JsError> {

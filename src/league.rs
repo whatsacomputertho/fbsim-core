@@ -7,7 +7,7 @@ use crate::team::FootballTeam;
 use crate::game::play::Game;
 use crate::league::matchup::{LeagueMatchups, LeagueTeamRecord};
 use crate::league::team::LeagueTeam;
-use crate::league::season::{LeagueSeason, LeagueSeasonScheduleOptions};
+use crate::league::season::{LeagueSeason, LeagueSeasonScheduleOptions, LeagueTeamSeasonResult};
 use crate::league::season::matchup::{LeagueSeasonMatchup, LeagueSeasonMatchups};
 use crate::league::season::week::{LeagueSeasonWeek};
 
@@ -895,6 +895,40 @@ impl League {
         Ok(wins)
     }
 
+    /// For a league team, get a vec of its season results
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::League;
+    ///
+    /// let mut my_league = League::new();
+    /// my_league.add_team();
+    /// my_league.add_team();
+    /// my_league.add_season().unwrap();
+    /// my_league.add_season_team(0, FootballTeam::new()).unwrap();
+    ///
+    /// // Team 0 plays the current season, team 1 has played none
+    /// let results = my_league.team_season_results(0).unwrap();
+    /// assert_eq!(results.len(), 1);
+    /// assert!(my_league.team_season_results(1).unwrap().is_empty());
+    /// assert!(my_league.team_season_results(2).is_err());
+    /// ```
+    pub fn team_season_results(&self, id: usize) -> Result<Vec<LeagueTeamSeasonResult>, String> {
+        if !self.teams.contains_key(&id) {
+            return Err(format!("No team with ID: {}", id));
+        }
+        let mut results = self
+            .current_season()
+            .iter()
+            .chain(self.seasons().iter())
+            .filter(|season| season.team_exists(id))
+            .map(|season| season.team_result(id))
+            .collect::<Result<Vec<_>, String>>()?;
+        results.sort_by_key(|result| std::cmp::Reverse(result.year()));
+        Ok(results)
+    }
+
     /// Get all matchups involving a team over all seasons
     ///
     /// ### Example
@@ -1066,5 +1100,60 @@ mod tests {
         let copy = league.current_season().as_ref().unwrap();
         assert_eq!(*copy.year(), year + 2);
         assert_eq!(copy.teams(), first.teams());
+    }
+
+    #[test]
+    fn test_team_season_results() {
+        let mut rng = StdRng::seed_from_u64(7);
+        let mut league = League::new();
+        for _ in 0..5 {
+            league.add_team();
+        }
+
+        // The first season: teams 0 to 3, a 2-team playoff, played to the end
+        league.add_season().unwrap();
+        for id in 0..4 {
+            league.add_season_team(id, team(&format!("Team {}", id))).unwrap();
+        }
+        let mut playoffs = LeagueSeasonPlayoffOptions::new();
+        playoffs.num_playoff_teams = 2;
+        play_season(&mut league, &mut rng, playoffs);
+        let first = league.current_season().as_ref().unwrap().clone();
+
+        // The current season: teams 0 and 1, not yet scheduled
+        league.add_season().unwrap();
+        league.add_season_team(0, team("Team 0")).unwrap();
+        league.add_season_team(1, team("Team 1")).unwrap();
+        let year = *first.year();
+
+        for id in 0..4 {
+            let results = league.team_season_results(id).unwrap();
+            let past = results.last().unwrap();
+
+            // Newest first, the current season for the teams in it
+            let years: Vec<usize> = results.iter().map(|r| r.year()).collect();
+            assert_eq!(years, if id < 2 { vec![year + 1, year] } else { vec![year] }, "team {}", id);
+            if id < 2 {
+                let current = &results[0];
+                assert_eq!(current.record(), &LeagueTeamRecord::new());
+                assert!(!current.playoffs_generated());
+                assert_eq!(current.playoff_status(), None);
+            }
+
+            // The past season agrees with its standings and playoffs
+            let standing = first.standings().into_iter().find(|(team, _)| *team == id).unwrap().1;
+            assert_eq!(past.record(), &standing, "team {}", id);
+            assert_eq!(past.playoff_record(), &first.playoff_record(id).unwrap());
+            assert!(past.playoffs_generated());
+            assert_eq!(past.playoff_status(), first.team_playoff_status(id).ok().as_ref(), "team {}", id);
+            assert_eq!(past.playoff_status().is_some(), first.team_in_playoffs(id).unwrap());
+            if first.team_won_championship(id).unwrap() {
+                assert!(past.playoff_status().unwrap().champion());
+            }
+        }
+
+        // A team that never played has no results, and an unknown one errors
+        assert!(league.team_season_results(4).unwrap().is_empty());
+        assert_eq!(league.team_season_results(9), Err(String::from("No team with ID: 9")));
     }
 }
