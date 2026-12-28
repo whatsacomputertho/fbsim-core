@@ -14,7 +14,7 @@ use crate::game::stat::OffensiveStats;
 use crate::league::matchup::{LeagueMatchups, LeagueTeamRecord};
 use crate::league::season::matchup::LeagueSeasonMatchups;
 use crate::league::season::playoffs::picture::PlayoffPicture;
-use crate::league::season::playoffs::PlayoffTeamStatus;
+use crate::league::season::playoffs::{LeagueSeasonPlayoffs, PlayoffTeamStatus};
 use crate::league::season::{LeagueSeason, LeagueSeasonPlayoffOptions, LeagueSeasonScheduleOptions};
 use crate::league::League;
 use crate::team::FootballTeam;
@@ -279,6 +279,15 @@ impl WasmLeague {
         rng: &mut WasmRng,
     ) -> Result<(), JsError> {
         self.season_mut()?.generate_playoffs(options, rng.inner_mut()).map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns a playoff preview given playoff options
+    #[wasm_bindgen(js_name = "previewPlayoffs")]
+    pub fn preview_playoffs(
+        &self,
+        options: LeagueSeasonPlayoffOptions,
+    ) -> Result<LeagueSeasonPlayoffs, JsError> {
+        self.season()?.preview_playoffs(&options).map_err(|e| JsError::new(&e))
     }
 
     /// Checks whether `generatePlayoffs` would accept the options for the

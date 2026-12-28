@@ -21,7 +21,8 @@ use rocket_okapi::okapi::schemars;
 #[cfg(feature = "rocket_okapi")]
 use rocket_okapi::okapi::schemars::JsonSchema;
 use chrono::Datelike;
-use rand::Rng;
+use rand::{Rng, SeedableRng};
+use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
 use serde::{Serialize, Deserialize, Deserializer};
 
@@ -2371,6 +2372,42 @@ impl LeagueSeason {
     /// assert!(res.is_ok());
     /// ```
     pub fn generate_playoffs(&mut self, options: LeagueSeasonPlayoffOptions, rng: &mut impl Rng) -> Result<(), String> {
+        self.playoffs = self.new_playoffs(options, rng)?;
+        Ok(())
+    }
+
+    /// Generate a preview of the playoff bracket without updating the season.
+    /// Used primarily for display purposes.
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::LeagueSeasonScheduleOptions;
+    /// use fbsim_core::league::season::LeagueSeasonPlayoffOptions;
+    ///
+    /// // A season of 4 teams, played to the end of the regular season
+    /// let mut my_league_season = LeagueSeason::new();
+    /// for id in 0..4 {
+    ///     my_league_season.add_team(id, FootballTeam::new()).unwrap();
+    /// }
+    /// let mut rng = rand::thread_rng();
+    /// my_league_season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+    /// my_league_season.sim_regular_season(&mut rng).unwrap();
+    ///
+    /// // Preview a 4-team playoff: the season has no playoffs yet
+    /// let mut options = LeagueSeasonPlayoffOptions::new();
+    /// options.num_playoff_teams = 4;
+    /// let preview = my_league_season.preview_playoffs(&options).unwrap();
+    /// assert_eq!(preview.num_teams(), 4);
+    /// assert!(!my_league_season.playoffs().started());
+    /// ```
+    pub fn preview_playoffs(&self, options: &LeagueSeasonPlayoffOptions) -> Result<LeagueSeasonPlayoffs, String> {
+        self.new_playoffs(options.clone(), &mut SmallRng::seed_from_u64(0))
+    }
+
+    /// Main helper method for generating the playoffs
+    fn new_playoffs(&self, options: LeagueSeasonPlayoffOptions, rng: &mut impl Rng) -> Result<LeagueSeasonPlayoffs, String> {
         // Ensure the regular season is complete
         if !self.regular_season_complete() {
             return Err(String::from("Cannot generate playoffs: Regular season is not complete"));
@@ -2438,10 +2475,9 @@ impl LeagueSeason {
             }
         }
 
-        // Generate the first round, then replace the season's playoffs
+        // Generate the first round
         playoffs.gen_next_playoff_round(rng)?;
-        self.playoffs = playoffs;
-        Ok(())
+        Ok(playoffs)
     }
 
     /// Generate the next playoff round
@@ -4016,6 +4052,71 @@ mod tests {
             season.generate_schedule(options, &mut rng),
             Err(String::from("Season has already started, cannot re-generate schedule"))
         );
+    }
+
+    /// Each bracket's games, as (home, away), round by round
+    fn bracket_games(playoffs: &LeagueSeasonPlayoffs) -> Vec<Vec<Vec<(usize, usize)>>> {
+        playoffs
+            .conference_brackets()
+            .values()
+            .chain(std::iter::once(playoffs.winners_bracket()))
+            .map(|rounds| {
+                rounds
+                    .iter()
+                    .map(|week| week.matchups().iter().map(|m| (*m.home_team(), *m.away_team())).collect())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The preview has the seeds and first round `generate_playoffs` then
+    /// creates, and the season is left unchanged
+    fn assert_preview_matches(mut season: LeagueSeason, options: LeagueSeasonPlayoffOptions) {
+        let preview = season.preview_playoffs(&options).unwrap();
+        assert_eq!(season.playoffs(), &LeagueSeasonPlayoffs::new());
+
+        season.generate_playoffs(options, &mut StdRng::seed_from_u64(99)).unwrap();
+        let playoffs = season.playoffs();
+        assert_eq!(preview.num_teams(), playoffs.num_teams());
+        for id in 0..season.teams().len() {
+            assert_eq!(preview.team_in_playoffs(id), playoffs.team_in_playoffs(id), "team {}", id);
+            assert_eq!(preview.team_seed(id).ok(), playoffs.team_seed(id).ok(), "team {}", id);
+            assert_eq!(preview.team_conference(id).ok(), playoffs.team_conference(id).ok(), "team {}", id);
+        }
+        assert_eq!(bracket_games(&preview), bracket_games(playoffs));
+    }
+
+    #[test]
+    fn test_preview_playoffs_single_bracket() {
+        let mut rng = StdRng::seed_from_u64(4);
+        let mut season = season_of(6);
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+
+        // Refused as generate_playoffs refuses, before the regular season ends
+        let mut options = LeagueSeasonPlayoffOptions::new();
+        options.num_playoff_teams = 6;
+        assert_eq!(
+            season.preview_playoffs(&options),
+            Err(String::from("Cannot generate playoffs: Regular season is not complete"))
+        );
+
+        season.sim_regular_season(&mut rng).unwrap();
+        let mut too_many = options.clone();
+        too_many.num_playoff_teams = 7;
+        assert_eq!(
+            season.preview_playoffs(&too_many).err(),
+            season.clone().generate_playoffs(too_many, &mut rng).err()
+        );
+        assert_preview_matches(season, options);
+    }
+
+    #[test]
+    fn test_preview_playoffs_conference_brackets() {
+        let mut rng = StdRng::seed_from_u64(6);
+        let mut season = season_with_conferences(3, 3);
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        season.sim_regular_season(&mut rng).unwrap();
+        assert_preview_matches(season, conference_options(3));
     }
 
     fn conference_options(per_conference: usize) -> LeagueSeasonPlayoffOptions {

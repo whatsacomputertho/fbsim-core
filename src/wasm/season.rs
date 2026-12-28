@@ -12,7 +12,7 @@ use wasm_bindgen::prelude::*;
 use crate::league::matchup::LeagueTeamRecord;
 use crate::league::season::matchup::LeagueSeasonMatchups;
 use crate::league::season::playoffs::picture::PlayoffPicture;
-use crate::league::season::playoffs::PlayoffTeamStatus;
+use crate::league::season::playoffs::{LeagueSeasonPlayoffs, PlayoffTeamStatus};
 use crate::game::play::Game as CoreGame;
 use crate::game::stat::OffensiveStats;
 use crate::league::season::{
@@ -223,6 +223,17 @@ impl WasmLeagueSeason {
     ) -> Result<(), JsError> {
         self.inner
             .generate_playoffs(options, rng.inner_mut())
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Returns a playoff preview given playoff options
+    #[wasm_bindgen(js_name = "previewPlayoffs")]
+    pub fn preview_playoffs(
+        &self,
+        options: LeagueSeasonPlayoffOptions,
+    ) -> Result<LeagueSeasonPlayoffs, JsError> {
+        self.inner
+            .preview_playoffs(&options)
             .map_err(|e| JsError::new(&e))
     }
 
