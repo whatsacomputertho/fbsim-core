@@ -37,10 +37,15 @@ pub trait PlaySimulatable {
 ///
 /// A `Play` represents the outcome of a play
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct Play {
+    #[cfg_attr(feature = "wasm", tsify(type = "GameContext"))]
     context: GameContext,
+    #[cfg_attr(feature = "wasm", tsify(type = "PlayTypeResult"))]
     result: PlayTypeResult,
+    #[cfg_attr(feature = "wasm", tsify(type = "PlayTypeResult"))]
     post_play: PlayTypeResult
 }
 
@@ -173,7 +178,7 @@ impl std::fmt::Display for Play {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let score_str = format!(
             "{} {} {}",
-            &self.context,
+            self.context,
             self.result,
             self.post_play
         );
@@ -351,9 +356,12 @@ impl std::fmt::Display for DriveResult {
 ///
 /// A `Drive` represents the outcome of a drive
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct Drive {
     plays: Vec<Play>,
+    #[cfg_attr(feature = "wasm", tsify(type = "DriveResult"))]
     result: DriveResult,
     complete: bool
 }
@@ -902,6 +910,8 @@ impl DriveSimulator {
 ///
 /// A `Game` represents the outcome of a game
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize, Deserialize)]
 pub struct Game {
     drives: Vec<Drive>,
@@ -976,6 +986,11 @@ impl Game {
     /// ```
     pub fn drives_mut(&mut self) -> &mut Vec<Drive> {
         &mut self.drives
+    }
+
+    /// Mutably borrow the game's complete property
+    fn complete_mut(&mut self) -> &mut bool {
+        &mut self.complete
     }
 
     /// Get the rushing stats for either team
@@ -1262,21 +1277,20 @@ impl GameSimulator {
         // Get the latest drive to sim or create new one if latest is complete
         let drives = game.drives_mut();
         let new_context = match drives.last_mut() {
-            Some(d) => {
-                if !d.complete() {
-                    match self.drive.sim_play(home, away, context, d, rng) {
-                        Ok(c) => c,
-                        Err(e) => return Err(format!("Error simulating next play of game: {}", e))
-                    }
-                } else {
-                    let mut new_drive = Drive::new();
-                    let new_context = match self.drive.sim_play(home, away, context, &mut new_drive, rng) {
-                        Ok(c) => c,
-                        Err(e) => return Err(format!("Error simulating the next play of game: {}", e))
-                    };
-                    drives.push(new_drive);
-                    new_context
+            Some(d) if !d.complete() => {
+                match self.drive.sim_play(home, away, context, d, rng) {
+                    Ok(c) => c,
+                    Err(e) => return Err(format!("Error simulating next play of game: {}", e))
                 }
+            },
+            Some(_) => {
+                let mut new_drive = Drive::new();
+                let new_context = match self.drive.sim_play(home, away, context, &mut new_drive, rng) {
+                    Ok(c) => c,
+                    Err(e) => return Err(format!("Error simulating the next play of game: {}", e))
+                };
+                drives.push(new_drive);
+                new_context
             },
             None => {
                 let mut new_drive = Drive::new();
@@ -1288,6 +1302,11 @@ impl GameSimulator {
                 new_context
             }
         };
+
+        // Mark the game complete if this ended it
+        if new_context.game_over() {
+            *game.complete_mut() = true;
+        }
 
         // Return the new context
         Ok(new_context)
@@ -1323,21 +1342,20 @@ impl GameSimulator {
         // Get the latest drive to sim or create new one if latest is complete
         let drives = game.drives_mut();
         let new_context = match drives.last_mut() {
-            Some(d) => {
-                if !d.complete() {
-                    match self.drive.sim_drive(home, away, context, d, rng) {
-                        Ok(c) => c,
-                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                    }
-                } else {
-                    let mut new_drive = Drive::new();
-                    let new_context = match self.drive.sim_drive(home, away, context, &mut new_drive, rng) {
-                        Ok(c) => c,
-                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                    };
-                    drives.push(new_drive);
-                    new_context
+            Some(d) if !d.complete() => {
+                match self.drive.sim_drive(home, away, context, d, rng) {
+                    Ok(c) => c,
+                    Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
                 }
+            },
+            Some(_) => {
+                let mut new_drive = Drive::new();
+                let new_context = match self.drive.sim_drive(home, away, context, &mut new_drive, rng) {
+                    Ok(c) => c,
+                    Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
+                };
+                drives.push(new_drive);
+                new_context
             },
             None => {
                 let mut new_drive = Drive::new();
@@ -1349,6 +1367,11 @@ impl GameSimulator {
                 new_context
             }
         };
+
+        // Mark the game complete if this ended it
+        if new_context.game_over() {
+            *game.complete_mut() = true;
+        }
 
         // Return the new context
         Ok(new_context)
@@ -1387,21 +1410,20 @@ impl GameSimulator {
         let mut game_over = next_context.game_over();
         while !game_over {
             let new_context = match drives.last_mut() {
-                Some(d) => {
-                    if !d.complete() {
-                        match self.drive.sim_drive(home, away, next_context, d, rng) {
-                            Ok(c) => c,
-                            Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                        }
-                    } else {
-                        let mut new_drive = Drive::new();
-                        let new_context = match self.drive.sim_drive(home, away, next_context, &mut new_drive, rng) {
-                            Ok(c) => c,
-                            Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                        };
-                        drives.push(new_drive);
-                        new_context
+                Some(d) if !d.complete() => {
+                    match self.drive.sim_drive(home, away, next_context, d, rng) {
+                        Ok(c) => c,
+                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
                     }
+                },
+                Some(_) => {
+                    let mut new_drive = Drive::new();
+                    let new_context = match self.drive.sim_drive(home, away, next_context, &mut new_drive, rng) {
+                        Ok(c) => c,
+                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
+                    };
+                    drives.push(new_drive);
+                    new_context
                 },
                 None => {
                     let mut new_drive = Drive::new();
@@ -1416,6 +1438,9 @@ impl GameSimulator {
             game_over = new_context.game_over();
             next_context = new_context;
         }
+
+        // The game is over
+        *game.complete_mut() = true;
 
         // Return the final context
         Ok(next_context)
@@ -1449,21 +1474,20 @@ impl GameSimulator {
         let mut game_over = next_context.game_over();
         while !game_over {
             let new_context = match drives.last_mut() {
-                Some(d) => {
-                    if !d.complete() {
-                        match self.drive.sim_drive(home, away, next_context, d, rng) {
-                            Ok(c) => c,
-                            Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                        }
-                    } else {
-                        let mut new_drive = Drive::new();
-                        let new_context = match self.drive.sim_drive(home, away, next_context, &mut new_drive, rng) {
-                            Ok(c) => c,
-                            Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
-                        };
-                        drives.push(new_drive);
-                        new_context
+                Some(d) if !d.complete() => {
+                    match self.drive.sim_drive(home, away, next_context, d, rng) {
+                        Ok(c) => c,
+                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
                     }
+                },
+                Some(_) => {
+                    let mut new_drive = Drive::new();
+                    let new_context = match self.drive.sim_drive(home, away, next_context, &mut new_drive, rng) {
+                        Ok(c) => c,
+                        Err(e) => return Err(format!("Error simulating the next drive of game: {}", e))
+                    };
+                    drives.push(new_drive);
+                    new_context
                 },
                 None => {
                     let mut new_drive = Drive::new();
@@ -1479,7 +1503,74 @@ impl GameSimulator {
             next_context = new_context;
         }
 
+        // The game is over
+        *game.complete_mut() = true;
+
         // Return the final context
         Ok((game, next_context))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+
+    fn teams() -> (FootballTeam, FootballTeam) {
+        (
+            FootballTeam::from_overalls("Home", "HOM", 60, 60).unwrap(),
+            FootballTeam::from_overalls("Away", "AWY", 55, 55).unwrap(),
+        )
+    }
+
+    #[test]
+    fn test_game_complete_play_by_play() {
+        let (home, away) = teams();
+        let simulator = GameSimulator::new();
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut game = Game::new();
+        let mut context = GameContext::new();
+
+        // Not complete while it is played, complete once the last play ends it
+        while !context.game_over() {
+            assert!(!game.complete());
+            context = simulator.sim_play(&home, &away, context, &mut game, &mut rng).unwrap();
+        }
+        assert!(game.complete());
+    }
+
+    #[test]
+    fn test_game_complete_drive_by_drive() {
+        let (home, away) = teams();
+        let simulator = GameSimulator::new();
+        let mut rng = StdRng::seed_from_u64(2);
+        let mut game = Game::new();
+        let mut context = GameContext::new();
+        while !context.game_over() {
+            assert!(!game.complete());
+            context = simulator.sim_drive(&home, &away, context, &mut game, &mut rng).unwrap();
+        }
+        assert!(game.complete());
+    }
+
+    #[test]
+    fn test_game_complete_whole_game() {
+        let (home, away) = teams();
+        let simulator = GameSimulator::new();
+        let mut rng = StdRng::seed_from_u64(3);
+
+        // The rest of a game already under way
+        let mut game = Game::new();
+        let context = simulator.sim_play(&home, &away, GameContext::new(), &mut game, &mut rng).unwrap();
+        assert!(!game.complete());
+        let context = simulator.sim_game(&home, &away, context, &mut game, &mut rng).unwrap();
+        assert!(context.game_over());
+        assert!(game.complete());
+
+        // A whole new game
+        let (game, context) = simulator.sim(&home, &away, GameContext::new(), &mut rng).unwrap();
+        assert!(context.game_over());
+        assert!(game.complete());
     }
 }

@@ -70,6 +70,19 @@ impl WasmFootballTeam {
         self.inner.short_name().to_string()
     }
 
+    /// Gets the team's logo, a URL, or `undefined` if it has none.
+    #[wasm_bindgen(getter)]
+    pub fn logo(&self) -> Option<String> {
+        self.inner.logo().map(String::from)
+    }
+
+    /// Gets the team's color, a hex color of the form `#rrggbb`, or
+    /// `undefined` if it has none.
+    #[wasm_bindgen(getter)]
+    pub fn color(&self) -> Option<String> {
+        self.inner.color().map(String::from)
+    }
+
     /// Gets the team's offensive overall rating.
     #[wasm_bindgen(getter, js_name = "offenseOverall")]
     pub fn offense_overall(&self) -> u32 {
@@ -87,7 +100,7 @@ impl WasmFootballTeam {
     /// Returns the team as a JSON-serializable object.
     ///
     /// This allows full access to all team properties from JavaScript.
-    #[wasm_bindgen(js_name = "toJSON")]
+    #[wasm_bindgen(js_name = "toJSON", unchecked_return_type = "FootballTeamData")]
     pub fn to_json(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner).map_err(|e| JsError::new(&e.to_string()))
     }
@@ -100,7 +113,9 @@ impl WasmFootballTeam {
     /// # Errors
     /// Returns an error if the object is invalid or has out-of-range values.
     #[wasm_bindgen(js_name = "fromJSON")]
-    pub fn from_json(value: JsValue) -> Result<WasmFootballTeam, JsError> {
+    pub fn from_json(
+        #[wasm_bindgen(unchecked_param_type = "FootballTeamData")] value: JsValue,
+    ) -> Result<WasmFootballTeam, JsError> {
         let inner: FootballTeam =
             serde_wasm_bindgen::from_value(value).map_err(|e| JsError::new(&e.to_string()))?;
         Ok(WasmFootballTeam { inner })
@@ -165,7 +180,7 @@ impl WasmFootballTeamCoach {
     }
 
     /// Returns the coach as a JSON-serializable object.
-    #[wasm_bindgen(js_name = "toJSON")]
+    #[wasm_bindgen(js_name = "toJSON", unchecked_return_type = "FootballTeamCoachData")]
     pub fn to_json(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner).map_err(|e| JsError::new(&e.to_string()))
     }
@@ -268,7 +283,7 @@ impl WasmFootballTeamOffense {
     }
 
     /// Returns the offense as a JSON-serializable object.
-    #[wasm_bindgen(js_name = "toJSON")]
+    #[wasm_bindgen(js_name = "toJSON", unchecked_return_type = "FootballTeamOffenseData")]
     pub fn to_json(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner).map_err(|e| JsError::new(&e.to_string()))
     }
@@ -347,7 +362,7 @@ impl WasmFootballTeamDefense {
     }
 
     /// Returns the defense as a JSON-serializable object.
-    #[wasm_bindgen(js_name = "toJSON")]
+    #[wasm_bindgen(js_name = "toJSON", unchecked_return_type = "FootballTeamDefenseData")]
     pub fn to_json(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner).map_err(|e| JsError::new(&e.to_string()))
     }

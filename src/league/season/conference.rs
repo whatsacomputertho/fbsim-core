@@ -7,10 +7,10 @@ use serde::{Serialize, Deserialize, Deserializer};
 use std::collections::HashSet;
 
 /// Maximum allowed length for a division name
-const MAX_DIVISION_NAME_LEN: usize = 64;
+pub const MAX_DIVISION_NAME_LEN: usize = 64;
 
 /// Maximum allowed length for a conference name
-const MAX_CONFERENCE_NAME_LEN: usize = 64;
+pub const MAX_CONFERENCE_NAME_LEN: usize = 64;
 
 /// # `LeagueDivisionRaw` struct
 ///
@@ -136,6 +136,8 @@ impl TryFrom<LeagueConferenceRaw> for LeagueConference {
 /// a collection of team IDs. The division ID is implicit as the key in the
 /// parent conference's `divisions` BTreeMap.
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
 pub struct LeagueDivision {
     name: String,
@@ -308,6 +310,8 @@ impl<'de> Deserialize<'de> for LeagueDivision {
 /// The conference ID is implicit as the index in the parent season's
 /// `conferences` Vec.
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
 pub struct LeagueConference {
     name: String,

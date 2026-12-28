@@ -31,11 +31,34 @@ pub struct FootballTeamRaw {
     short_name: String,
     coach: FootballTeamCoach,
     defense: FootballTeamDefense,
-    offense: FootballTeamOffense
+    offense: FootballTeamOffense,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    logo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>
+}
+
+/// Whether a color is a hex color of the form `#rrggbb`
+fn is_hex_color(color: &str) -> bool {
+    color.len() == 7
+        && color.starts_with('#')
+        && color[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 impl FootballTeamRaw {
     pub fn validate(&self) -> Result<(), String> {
+        // Ensure the team color, if given, is a hex color
+        if let Some(color) = &self.color {
+            if !is_hex_color(color) {
+                return Err(
+                    format!(
+                        "Team color is not a hex color of the form #rrggbb: {}",
+                        color
+                    )
+                )
+            }
+        }
+
         // Ensure the team name is no longer than 64 characters
         if self.name.len() > 64 {
             return Err(
@@ -62,16 +85,26 @@ impl FootballTeamRaw {
 /// # `FootballTeam` struct
 ///
 /// A `FootballTeam` represents a football team
+///
+/// A team may also carry a logo and a color for displaying it. Both are
+/// optional, are left out of its JSON when absent, and are ignored by the
+/// simulation.
 #[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
 #[cfg_attr(feature = "wasm", derive(Tsify))]
-#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi, from_wasm_abi, type_suffix = "Data"))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Default, Serialize)]
 pub struct FootballTeam {
     name: String,
     short_name: String,
     coach: FootballTeamCoach,
     defense: FootballTeamDefense,
-    offense: FootballTeamOffense
+    offense: FootballTeamOffense,
+    /// The team's logo, as a URL (a data URL included)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    logo: Option<String>,
+    /// The team's color, as a hex color of the form `#rrggbb`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>
 }
 
 impl TryFrom<FootballTeamRaw> for FootballTeam {
@@ -91,7 +124,9 @@ impl TryFrom<FootballTeamRaw> for FootballTeam {
                 short_name: item.short_name,
                 coach: item.coach,
                 offense: item.offense,
-                defense: item.defense
+                defense: item.defense,
+                logo: item.logo,
+                color: item.color
             }
         )
     }
@@ -213,7 +248,9 @@ impl FootballTeam {
             short_name: String::from(DEFAULT_TEAM_SHORT_NAME),
             coach: FootballTeamCoach::new(),
             offense: FootballTeamOffense::new(),
-            defense: FootballTeamDefense::new()
+            defense: FootballTeamDefense::new(),
+            logo: None,
+            color: None
         }
     }
 
@@ -235,7 +272,9 @@ impl FootballTeam {
                 short_name: String::from(short_name),
                 coach: FootballTeamCoach::new(),
                 offense,
-                defense
+                defense,
+                logo: None,
+                color: None
             }
         )
     }
@@ -261,7 +300,9 @@ impl FootballTeam {
             short_name: String::from(short_name),
             coach,
             offense,
-            defense
+            defense,
+            logo: None,
+            color: None
         }
     }
 
@@ -316,6 +357,69 @@ impl FootballTeam {
     pub fn short_name_mut(&mut self) -> &mut String {
         &mut self.short_name
     }
+
+    /// Borrow the football team's logo, a URL, if it has one
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    ///
+    /// let my_team = FootballTeam::new();
+    /// assert!(my_team.logo().is_none());
+    /// ```
+    pub fn logo(&self) -> Option<&str> {
+        self.logo.as_deref()
+    }
+
+    /// Set or clear the football team's logo, a URL
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    ///
+    /// let mut my_team = FootballTeam::new();
+    /// my_team.set_logo(Some("https://example.com/logo.png"));
+    /// assert_eq!(my_team.logo(), Some("https://example.com/logo.png"));
+    /// ```
+    pub fn set_logo(&mut self, logo: Option<&str>) {
+        self.logo = logo.map(String::from);
+    }
+
+    /// Borrow the football team's color, a hex color of the form `#rrggbb`,
+    /// if it has one
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    ///
+    /// let my_team = FootballTeam::new();
+    /// assert!(my_team.color().is_none());
+    /// ```
+    pub fn color(&self) -> Option<&str> {
+        self.color.as_deref()
+    }
+
+    /// Set or clear the football team's color, a hex color of the form
+    /// `#rrggbb`
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    ///
+    /// let mut my_team = FootballTeam::new();
+    /// assert!(my_team.set_color(Some("#1a5276")).is_ok());
+    /// assert!(my_team.set_color(Some("blue")).is_err());
+    /// assert_eq!(my_team.color(), Some("#1a5276"));
+    /// ```
+    pub fn set_color(&mut self, color: Option<&str>) -> Result<(), String> {
+        if let Some(c) = color {
+            if !is_hex_color(c) {
+                return Err(format!("Team color is not a hex color of the form #rrggbb: {}", c));
+            }
+        }
+        self.color = color.map(String::from);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -343,5 +447,58 @@ mod tests {
             result_b,
             expected_b
         );
+    }
+
+    #[test]
+    fn test_logo_and_color_round_trip() {
+        let mut team = FootballTeam::from_overalls("Test Team", "TEST", 50, 50).unwrap();
+        team.set_logo(Some("data:image/png;base64,AAAA"));
+        team.set_color(Some("#1A5276")).unwrap();
+
+        let json = serde_json::to_value(&team).unwrap();
+        assert_eq!(json["logo"], "data:image/png;base64,AAAA");
+        assert_eq!(json["color"], "#1A5276");
+
+        let read: FootballTeam = serde_json::from_value(json).unwrap();
+        assert_eq!(read, team);
+    }
+
+    #[test]
+    fn test_logo_and_color_absent() {
+        // Absent values are left out of the JSON
+        let team = FootballTeam::from_overalls("Test Team", "TEST", 50, 50).unwrap();
+        let mut json = serde_json::to_value(&team).unwrap();
+        let object = json.as_object().unwrap();
+        assert!(!object.contains_key("logo"));
+        assert!(!object.contains_key("color"));
+
+        // A team written before the fields existed still reads
+        let read: FootballTeam = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(read, team);
+
+        // An explicit null reads as absent
+        json["logo"] = serde_json::Value::Null;
+        json["color"] = serde_json::Value::Null;
+        let read: FootballTeam = serde_json::from_value(json).unwrap();
+        assert!(read.logo().is_none());
+        assert!(read.color().is_none());
+    }
+
+    #[test]
+    fn test_color_validation() {
+        let team = FootballTeam::from_overalls("Test Team", "TEST", 50, 50).unwrap();
+        for bad in ["blue", "#12345", "#1234567", "1a5276#", "#gggggg", "#1a527é"] {
+            let mut json = serde_json::to_value(&team).unwrap();
+            json["color"] = serde_json::json!(bad);
+            let read: Result<FootballTeam, _> = serde_json::from_value(json);
+            assert!(read.is_err(), "accepted color {}", bad);
+        }
+
+        let mut team = team;
+        assert!(team.set_color(Some("blue")).is_err());
+        assert!(team.color().is_none());
+        assert!(team.set_color(Some("#922b21")).is_ok());
+        assert!(team.set_color(None).is_ok());
+        assert!(team.color().is_none());
     }
 }

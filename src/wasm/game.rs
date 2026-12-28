@@ -11,6 +11,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::game::context::GameContext;
 use crate::game::play::{Game as CoreGame, GameSimulator};
+use crate::game::stat::OffensiveStats;
 use crate::wasm::play::{Drive, Play};
 use crate::wasm::rng::WasmRng;
 use crate::wasm::team::WasmFootballTeam;
@@ -79,24 +80,29 @@ impl WasmGame {
 
     /// Returns the home team's offensive stats as a JSON object.
     #[wasm_bindgen(js_name = "homeStats")]
-    pub fn home_stats(&self) -> Result<JsValue, JsError> {
-        let stats = self.inner.home_stats();
-        serde_wasm_bindgen::to_value(&stats).map_err(|e| JsError::new(&e.to_string()))
+    pub fn home_stats(&self) -> OffensiveStats {
+        self.inner.home_stats()
     }
 
     /// Returns the away team's offensive stats as a JSON object.
     #[wasm_bindgen(js_name = "awayStats")]
-    pub fn away_stats(&self) -> Result<JsValue, JsError> {
-        let stats = self.inner.away_stats();
-        serde_wasm_bindgen::to_value(&stats).map_err(|e| JsError::new(&e.to_string()))
+    pub fn away_stats(&self) -> OffensiveStats {
+        self.inner.away_stats()
     }
 
     /// Returns the game as a JSON-serializable object.
     ///
     /// The structure matches the core `Game` type used in league matchups.
-    #[wasm_bindgen(js_name = "toJSON")]
+    #[wasm_bindgen(js_name = "toJSON", unchecked_return_type = "GameData")]
     pub fn to_json(&self) -> Result<JsValue, JsError> {
         serde_wasm_bindgen::to_value(&self.inner).map_err(|e| JsError::new(&e.to_string()))
+    }
+}
+
+impl From<CoreGame> for WasmGame {
+    /// Wraps a core `Game`, such as a league matchup's finished game
+    fn from(inner: CoreGame) -> Self {
+        WasmGame { inner }
     }
 }
 

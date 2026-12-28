@@ -472,10 +472,10 @@ impl std::fmt::Display for PassResult {
         };
         let pass_str = format!(
             "{}{}{}{}{}",
-            &pressure_str,
-            &scramble_str,
-            &catch_str,
-            &fumble_str,
+            pressure_str,
+            scramble_str,
+            catch_str,
+            fumble_str,
             score_str
         );
         f.write_str(pass_str.trim())

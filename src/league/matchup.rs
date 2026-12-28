@@ -158,6 +158,8 @@ impl fmt::Display for LeagueTeamRecord {
 /// # `LeagueMatchups` struct
 ///
 /// Represents a list of matchups for a given team during a given season
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
 pub struct LeagueMatchups {
     matchups: BTreeMap<usize, LeagueSeasonMatchups>
@@ -209,7 +211,7 @@ impl LeagueMatchups {
         let mut record = LeagueTeamRecord::new();
 
         // Loop through the matchups and increment the team record
-        for (_, season) in self.matchups.iter() {
+        for season in self.matchups.values() {
             let season_record = season.record();
             record.increment_wins(*season_record.wins());
             record.increment_losses(*season_record.losses());
@@ -235,7 +237,7 @@ impl LeagueMatchups {
         let mut stats = OffensiveStats::new();
 
         // Loop through the matchups and increment the team stats
-        for (_, season) in self.matchups.iter() {
+        for season in self.matchups.values() {
             let season_stats = season.stats();
             stats.increment_passing(season_stats.passing());
             stats.increment_rushing(season_stats.rushing());

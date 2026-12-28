@@ -289,11 +289,11 @@ impl std::fmt::Display for KickoffResult {
         };
         let kickoff_str = format!(
             "{}{}{}{}{}",
-            &distance_str,
+            distance_str,
             landing_suffix,
-            &kick_return_str,
-            &fumble_str,
-            &touchdown_str
+            kick_return_str,
+            fumble_str,
+            touchdown_str
         );
         f.write_str(kickoff_str.trim())
     }

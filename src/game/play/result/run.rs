@@ -240,8 +240,8 @@ impl std::fmt::Display for RunResult {
         };
         let run_str = format!(
             "{}{}{}",
-            &dist_str,
-            &fumble_str,
+            dist_str,
+            fumble_str,
             result_str
         );
         f.write_str(&run_str)

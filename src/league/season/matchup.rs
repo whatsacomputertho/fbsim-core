@@ -23,8 +23,11 @@ pub struct LeagueSeasonMatchup {
     home_team: usize,
     away_team: usize,
     context: GameContext,
+    #[cfg_attr(feature = "wasm", tsify(optional, type = "GameData"))]
     game: Option<Game>,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     home_stats: Option<OffensiveStats>,
+    #[cfg_attr(feature = "wasm", tsify(optional))]
     away_stats: Option<OffensiveStats>
 }
 
@@ -228,10 +231,7 @@ impl LeagueSeasonMatchup {
     /// assert!(!my_matchup.participated(2));
     /// ```
     pub fn participated(&self, id: usize) -> bool {
-        if id == self.home_team || id == self.away_team {
-            return true;
-        }
-        false
+        id == self.home_team || id == self.away_team
     }
 
     /// Determine whether the given team was the home team in the matchup
@@ -247,10 +247,7 @@ impl LeagueSeasonMatchup {
     /// assert!(!my_matchup.is_home_team(2));
     /// ```
     pub fn is_home_team(&self, id: usize) -> bool {
-        if id == self.home_team {
-            return true;
-        }
-        false
+        id == self.home_team
     }
 
     /// Determine whether the given team won, lost, or tied
@@ -340,7 +337,7 @@ impl std::fmt::Display for LeagueSeasonMatchup {
         };
         let matchup_str = format!(
             "{} {}",
-            &self.context,
+            self.context,
             desc
         );
         f.write_str(matchup_str.trim())
@@ -350,6 +347,8 @@ impl std::fmt::Display for LeagueSeasonMatchup {
 /// # `LeagueSeasonMatchups` struct
 ///
 /// Represents a list of matchups for a given team during a given season
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi))]
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, Debug, Serialize)]
 pub struct LeagueSeasonMatchups {
     team_id: usize,

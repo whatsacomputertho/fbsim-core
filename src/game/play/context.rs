@@ -260,10 +260,7 @@ impl PlayContext {
         let scores_up_by: f32 = self.score_diff as f32 / 8_f32;
         let drain_threshold_sig: i32 = (scores_up_by * 4_f32 * 60_f32) as i32;
         let drain_threshold: u32 = u32::try_from(drain_threshold_sig).unwrap_or_default();
-        if self.quarter >= 4 && self.half_seconds < drain_threshold {
-            return true
-        }
-        false
+        self.quarter >= 4 && self.half_seconds < drain_threshold
     }
 
     /// Whether this is an up-tempo scenario for the offense
@@ -412,7 +409,7 @@ impl PlayContext {
     /// ```
     pub fn can_kneel(&self) -> bool {
         let downs_remaining = 4 - self.down;
-        let runoff_seconds = 42 * downs_remaining.checked_sub(self.def_timeouts).unwrap_or_default();
+        let runoff_seconds = 42 * downs_remaining.saturating_sub(self.def_timeouts);
         runoff_seconds >= self.half_seconds
     }
 
@@ -438,7 +435,7 @@ impl PlayContext {
         }
         let non_timeout_drive_time = (42 * 3) + 8;
         let timeout_drives_remaining: u32 = 1;
-        let non_timeout_drive_time_remaining = self.half_seconds.checked_sub(timeout_drive_time).unwrap_or_default();
+        let non_timeout_drive_time_remaining = self.half_seconds.saturating_sub(timeout_drive_time);
         let non_timeout_drives_remaining = (
             non_timeout_drive_time_remaining as f32 / non_timeout_drive_time as f32
         ).ceil() as u32;
@@ -512,7 +509,7 @@ impl std::fmt::Display for PlayContext {
         } else {
             format!("{}", clock_secs)
         };
-        let clock_str = format!("{}:{}", clock_mins, &clock_secs_str);
+        let clock_str = format!("{}:{}", clock_mins, clock_secs_str);
 
         // Format the quarter
         let quarter_str = if self.quarter <= 4 {

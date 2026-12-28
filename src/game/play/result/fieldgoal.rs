@@ -225,7 +225,7 @@ impl std::fmt::Display for FieldGoalResult {
         let return_str = if self.blocked {
             let return_prefix = format!("Returned {} yards", self.return_yards);
             if self.touchdown {
-                format!("{}, TOUCHDOWN!", &return_prefix)
+                format!("{}, TOUCHDOWN!", return_prefix)
             } else {
                 format!("{}.", return_prefix)
             }
@@ -234,10 +234,10 @@ impl std::fmt::Display for FieldGoalResult {
         };
         let fg_str = format!(
             "{} {} {} {}",
-            &distance_str,
+            distance_str,
             fg_type_str,
             result_str,
-            &return_str
+            return_str
         );
         f.write_str(fg_str.trim())
     }

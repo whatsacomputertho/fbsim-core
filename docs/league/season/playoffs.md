@@ -20,3 +20,10 @@ A `LeagueSeasonPlayoffs` contains the following properties
 - `winners_bracket`: The championship bracket rounds (a `Vec<LeagueSeasonWeek>`)
 
 In single-conference mode, all rounds use conference bracket 0 and the winners bracket is empty. In multi-conference mode, conference champions advance to the winners bracket for the championship.
+
+## PlayoffTeamStatus struct
+
+A `PlayoffTeamStatus` represents how far a team has made it in the playoffs, with the following properties
+- `round`: The round the team is playing in or waiting for, the round it lost in, or the round it won the championship in, counted from 0 over the team's conference bracket and then the winners bracket
+- `eliminated`: Whether the team lost its game in `round`
+- `champion`: Whether the team won the championship

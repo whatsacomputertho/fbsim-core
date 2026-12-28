@@ -506,6 +506,70 @@ impl<'de> Deserialize<'de> for PlayoffTeams {
     }
 }
 
+/// # `PlayoffTeamStatus` struct
+///
+/// Where a team stands in the playoffs. The round it is playing in or waiting
+/// for, the round it lost in, or the championship it won.
+#[cfg_attr(feature = "rocket_okapi", derive(JsonSchema))]
+#[cfg_attr(feature = "wasm", derive(tsify_next::Tsify))]
+#[cfg_attr(feature = "wasm", tsify(into_wasm_abi))]
+#[derive(Clone, Copy, Eq, PartialEq, Default, Debug, Serialize, Deserialize)]
+pub struct PlayoffTeamStatus {
+    round: usize,
+    eliminated: bool,
+    champion: bool,
+}
+
+impl PlayoffTeamStatus {
+    /// The round in which the team is playing, lost, or won the championship
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::season::playoffs::PlayoffTeamStatus;
+    ///
+    /// let my_status = PlayoffTeamStatus::default();
+    /// assert_eq!(my_status.round(), 0);
+    /// ```
+    pub fn round(&self) -> usize {
+        self.round
+    }
+
+    /// Whether the team lost its game in `round`
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::season::playoffs::PlayoffTeamStatus;
+    ///
+    /// let my_status = PlayoffTeamStatus::default();
+    /// assert!(!my_status.eliminated());
+    /// ```
+    pub fn eliminated(&self) -> bool {
+        self.eliminated
+    }
+
+    /// Whether the team won the championship, in `round`
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::season::playoffs::PlayoffTeamStatus;
+    ///
+    /// let my_status = PlayoffTeamStatus::default();
+    /// assert!(!my_status.champion());
+    /// ```
+    pub fn champion(&self) -> bool {
+        self.champion
+    }
+}
+
+/// The number of rounds in a bracket of size num_teams
+fn bracket_rounds(num_teams: usize) -> usize {
+    if num_teams < 2 {
+        0
+    } else {
+        num_teams.next_power_of_two().trailing_zeros() as usize
+    }
+}
+
 /// # `LeagueSeasonPlayoffs` struct
 ///
 /// A `LeagueSeasonPlayoffs` represents football season playoffs.
@@ -795,7 +859,7 @@ impl LeagueSeasonPlayoffs {
     /// assert!(!my_playoffs.conference_brackets_started());
     /// ```
     pub fn conference_brackets_started(&self) -> bool {
-        for (_, bracket) in self.conference_brackets.iter() {
+        for bracket in self.conference_brackets.values() {
             // If any round has started, the playoffs have started
             for round in bracket {
                 if round.started() {
@@ -2290,5 +2354,107 @@ impl LeagueSeasonPlayoffs {
             }
         }
         Ok(record)
+    }
+
+    /// The number of rounds the playoffs will have. The size of the largest
+    /// conference bracket plus the size of the winners bracket
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::season::playoffs::LeagueSeasonPlayoffs;
+    ///
+    /// // Six teams: a wild card round, then two rounds of four teams
+    /// let mut my_playoffs = LeagueSeasonPlayoffs::new();
+    /// for id in 0..6 {
+    ///     let _ = my_playoffs.add_team(id, "ME", None);
+    /// }
+    /// assert_eq!(my_playoffs.num_rounds(), 3);
+    /// ```
+    pub fn num_rounds(&self) -> usize {
+        self.num_conference_rounds() + bracket_rounds(self.num_conferences())
+    }
+
+    /// The number of rounds of the largest conference bracket
+    fn num_conference_rounds(&self) -> usize {
+        self.teams
+            .conferences()
+            .map(|conference| bracket_rounds(self.conference_teams(*conference).len()))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Get a team's playoff status
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::league::season::playoffs::LeagueSeasonPlayoffs;
+    ///
+    /// // A team in the playoffs that have not started waits for the first round
+    /// let mut my_playoffs = LeagueSeasonPlayoffs::new();
+    /// let _ = my_playoffs.add_team(0, "ME", None);
+    /// let _ = my_playoffs.add_team(1, "YOU", None);
+    /// let status = my_playoffs.team_status(0).unwrap();
+    /// assert_eq!(status.round(), 0);
+    /// assert!(!status.eliminated());
+    /// assert!(!status.champion());
+    ///
+    /// // A team not in the playoffs has no status
+    /// assert!(my_playoffs.team_status(2).is_err());
+    /// ```
+    pub fn team_status(&self, team_id: usize) -> Result<PlayoffTeamStatus, String> {
+        let conference = self.team_conference(team_id)?;
+
+        // The rounds the team can play in: its conference bracket's, then the
+        // winners bracket's, each with its number and the round if generated
+        let no_rounds = Vec::new();
+        let conference_bracket = self.conference_brackets.get(&conference).unwrap_or(&no_rounds);
+        let winners_start = self.num_conference_rounds();
+        let rounds: Vec<(usize, Option<&LeagueSeasonWeek>)> =
+            (0..bracket_rounds(self.conference_teams(conference).len()))
+                .map(|i| (i, conference_bracket.get(i)))
+                .chain(
+                    (0..bracket_rounds(self.num_conferences()))
+                        .map(|i| (winners_start + i, self.winners_bracket.get(i))),
+                )
+                .collect();
+        let game_in = |week: &LeagueSeasonWeek| {
+            week.matchups()
+                .iter()
+                .find(|m| *m.home_team() == team_id || *m.away_team() == team_id)
+                .cloned()
+        };
+
+        // The team's last game decides, unless it won it and plays on
+        let last_game = rounds
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, (round, week))| week.and_then(game_in).map(|game| (i, *round, game)));
+        let next = match last_game {
+            Some((i, round, game)) => match game.winner() {
+                // Still to be played, or under way
+                None => {
+                    return Ok(PlayoffTeamStatus { round, eliminated: false, champion: false })
+                }
+                Some(winner) if winner != team_id => {
+                    return Ok(PlayoffTeamStatus { round, eliminated: true, champion: false })
+                }
+                Some(_) if self.champion() == Some(team_id) => {
+                    return Ok(PlayoffTeamStatus { round, eliminated: false, champion: true })
+                }
+                Some(_) => i + 1,
+            },
+            None => 0,
+        };
+
+        // The round it waits for: the next one not generated yet, or the next
+        // generated one it is in, skipping the rounds it has a bye in
+        let round = rounds[next.min(rounds.len())..]
+            .iter()
+            .find(|(_, week)| week.is_none_or(|w| game_in(w).is_some()))
+            .or(rounds.last())
+            .map(|(round, _)| *round)
+            .unwrap_or(0);
+        Ok(PlayoffTeamStatus { round, eliminated: false, champion: false })
     }
 }

@@ -347,11 +347,11 @@ impl std::fmt::Display for PuntResult {
         };
         let punt_str = format!(
             "{}{}{}{}{}",
-            &blocked_prefix,
-            &punt_distance_str,
-            &catch_str,
-            &return_str,
-            &fumble_str
+            blocked_prefix,
+            punt_distance_str,
+            catch_str,
+            return_str,
+            fumble_str
         );
         f.write_str(punt_str.trim())
     }

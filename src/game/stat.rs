@@ -792,9 +792,9 @@ impl std::fmt::Display for OffensiveStats {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let stat_str = format!(
             "Passing: {}\nRushing: {}\nReceiving: {}",
-            &self.passing,
-            &self.rushing,
-            &self.receiving
+            self.passing,
+            self.rushing,
+            self.receiving
         );
         f.write_str(&stat_str)
     }
