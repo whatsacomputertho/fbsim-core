@@ -711,6 +711,60 @@ impl LeagueSeason {
         Ok(())
     }
 
+    /// Place a season team in a division, removing it from whatever division
+    /// held it. Errors after the season schedule has been generated.
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::conference::{LeagueConference, LeagueDivision};
+    ///
+    /// // A season with one conference of two divisions, team 0 in the first
+    /// let mut my_league_season = LeagueSeason::new();
+    /// my_league_season.add_team(0, FootballTeam::new()).unwrap();
+    /// let mut conference = LeagueConference::with_name("North");
+    /// let mut east = LeagueDivision::with_name("East");
+    /// east.add_team(0).unwrap();
+    /// conference.add_division(east).unwrap();
+    /// conference.add_division(LeagueDivision::with_name("West")).unwrap();
+    /// my_league_season.add_conference(conference).unwrap();
+    ///
+    /// // Move team 0 to the second division
+    /// my_league_season.assign_team(0, 0, 1).unwrap();
+    /// let conference = &my_league_season.conferences()[0];
+    /// assert_eq!(conference.team_division(0), Some(1));
+    /// ```
+    pub fn assign_team(&mut self, team_id: usize, conference: usize, division: usize) -> Result<(), String> {
+        if !self.weeks.is_empty() {
+            return Err(format!(
+                "Cannot place team {} for season {}: schedule already generated",
+                team_id, self.year
+            ));
+        }
+        if !self.teams.contains_key(&team_id) {
+            return Err(format!("No season team with ID: {}", team_id));
+        }
+        let target = self
+            .conferences
+            .get(conference)
+            .ok_or_else(|| format!("No conference with index {}", conference))?
+            .division(division)
+            .ok_or_else(|| format!("No division with index {} in conference {}", division, conference))?;
+        if target.contains_team(team_id) {
+            return Ok(());
+        }
+
+        // Take the team out of its division, then put it in the new one
+        for division in self.conferences.iter_mut().flat_map(|c| c.divisions_mut().iter_mut()) {
+            division.teams_mut().retain(|id| *id != team_id);
+        }
+        self.conferences[conference]
+            .division_mut(division)
+            .ok_or_else(|| format!("No division with index {} in conference {}", division, conference))?
+            .add_team(team_id)
+    }
+
     /// Get a conference by index
     ///
     /// ### Example
@@ -3837,6 +3891,44 @@ mod tests {
         other_conf.add_division(other_div).unwrap();
         season.add_conference(other_conf).unwrap();
         season
+    }
+
+    #[test]
+    fn test_assign_team() {
+        // North: 0 and 1 in one division; the other: 2 and 3
+        let mut season = season_with_conferences(2, 2);
+        season.conferences_mut()[1].add_division(LeagueDivision::new()).unwrap();
+        season.add_team(4, FootballTeam::new()).unwrap();
+
+        // Move team 0 across conferences, and place team 4, in no division
+        season.assign_team(0, 1, 0).unwrap();
+        season.assign_team(4, 1, 1).unwrap();
+        assert!(!season.conferences()[0].contains_team(0));
+        assert_eq!(season.conferences()[1].division(0).unwrap().teams(), &vec![2, 3, 0]);
+        assert_eq!(season.conferences()[1].division(1).unwrap().teams(), &vec![4]);
+
+        // Placing a team where it is keeps its order
+        season.assign_team(2, 1, 0).unwrap();
+        assert_eq!(season.conferences()[1].division(0).unwrap().teams(), &vec![2, 3, 0]);
+
+        // Unknown teams and places are refused, and nothing moves
+        assert_eq!(season.assign_team(9, 0, 0), Err(String::from("No season team with ID: 9")));
+        assert_eq!(season.assign_team(1, 2, 0), Err(String::from("No conference with index 2")));
+        assert_eq!(
+            season.assign_team(1, 0, 1),
+            Err(String::from("No division with index 1 in conference 0"))
+        );
+        assert!(season.conferences()[0].contains_team(1));
+
+        // Once the schedule is generated, teams stay put
+        let mut season = season_with_conferences(2, 2);
+        let mut rng = StdRng::seed_from_u64(1);
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        let year = *season.year();
+        assert_eq!(
+            season.assign_team(1, 1, 0),
+            Err(format!("Cannot place team 1 for season {}: schedule already generated", year))
+        );
     }
 
     fn conference_options(per_conference: usize) -> LeagueSeasonPlayoffOptions {

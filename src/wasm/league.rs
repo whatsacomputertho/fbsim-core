@@ -188,6 +188,15 @@ impl WasmLeague {
     // Schedule & Simulation
     // ---------------------------------------------------------------
 
+    /// Places a season team in a division and removes it from its previous
+    /// division. Errors once the schedule is generated.
+    #[wasm_bindgen(js_name = "assignTeam")]
+    pub fn assign_team(&mut self, team_id: usize, conference: usize, division: usize) -> Result<(), JsError> {
+        self.season_mut()?
+            .assign_team(team_id, conference, division)
+            .map_err(|e| JsError::new(&e))
+    }
+
     /// Generates the schedule for the current season.
     #[wasm_bindgen(js_name = "generateSchedule")]
     pub fn generate_schedule(
