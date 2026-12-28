@@ -868,6 +868,14 @@ impl League {
         season.team_matchups(id)
     }
 
+    /// Return an iterator over all seasons in which a team participated
+    fn seasons_with_team(&self, id: usize) -> impl Iterator<Item = &LeagueSeason> {
+        self.current_season
+            .iter()
+            .chain(self.seasons.iter())
+            .filter(move |season| season.team_exists(id))
+    }
+
     /// Get a team's all-time playoff record across all seasons
     ///
     /// ### Example
@@ -891,16 +899,8 @@ impl League {
         }
         let mut record = LeagueTeamRecord::new();
 
-        // Add playoff record from current season
-        if let Some(season) = self.current_season() {
-            let season_record = season.playoff_record(id)?;
-            record.increment_wins(*season_record.wins());
-            record.increment_losses(*season_record.losses());
-            record.increment_ties(*season_record.ties());
-        }
-
-        // Add playoff records from past seasons
-        for season in self.seasons().iter() {
+        // Add the playoff record of each season the team played
+        for season in self.seasons_with_team(id) {
             let season_record = season.playoff_record(id)?;
             record.increment_wins(*season_record.wins());
             record.increment_losses(*season_record.losses());
@@ -931,15 +931,8 @@ impl League {
         }
         let mut appearances = 0;
 
-        // Check current season
-        if let Some(season) = self.current_season() {
-            if season.team_in_championship(id)? {
-                appearances += 1;
-            }
-        }
-
-        // Check past seasons
-        for season in self.seasons().iter() {
+        // Check each season the team played
+        for season in self.seasons_with_team(id) {
             if season.team_in_championship(id)? {
                 appearances += 1;
             }
@@ -969,15 +962,8 @@ impl League {
         }
         let mut wins = 0;
 
-        // Check current season
-        if let Some(season) = self.current_season() {
-            if season.team_won_championship(id)? {
-                wins += 1;
-            }
-        }
-
-        // Check past seasons
-        for season in self.seasons().iter() {
+        // Check each season the team played
+        for season in self.seasons_with_team(id) {
             if season.team_won_championship(id)? {
                 wins += 1;
             }
@@ -1009,10 +995,7 @@ impl League {
             return Err(format!("No team with ID: {}", id));
         }
         let mut results = self
-            .current_season()
-            .iter()
-            .chain(self.seasons().iter())
-            .filter(|season| season.team_exists(id))
+            .seasons_with_team(id)
             .map(|season| season.team_result(id))
             .collect::<Result<Vec<_>, String>>()?;
         results.sort_by_key(|result| std::cmp::Reverse(result.year()));
@@ -1245,6 +1228,48 @@ mod tests {
         // A team that never played has no results, and an unknown one errors
         assert!(league.team_season_results(4).unwrap().is_empty());
         assert_eq!(league.team_season_results(9), Err(String::from("No team with ID: 9")));
+    }
+
+    #[test]
+    fn test_totals_skip_seasons_without_the_team() {
+        let mut rng = StdRng::seed_from_u64(9);
+        let mut league = League::new();
+        for _ in 0..5 {
+            league.add_team();
+        }
+
+        // The first season: teams 0 to 3, a 2-team playoff, played to the end
+        league.add_season().unwrap();
+        for id in 0..4 {
+            league.add_season_team(id, team(&format!("Team {}", id))).unwrap();
+        }
+        let mut playoffs = LeagueSeasonPlayoffOptions::new();
+        playoffs.num_playoff_teams = 2;
+        play_season(&mut league, &mut rng, playoffs);
+        let first = league.current_season().as_ref().unwrap().clone();
+
+        // A new season with no teams yet: every total is the first season's
+        league.add_season().unwrap();
+        for id in 0..4 {
+            assert_eq!(league.team_playoff_record(id), first.playoff_record(id), "team {}", id);
+            let won = usize::from(first.team_won_championship(id).unwrap());
+            let reached = usize::from(first.team_in_championship(id).unwrap());
+            assert_eq!(league.team_championship_wins(id), Ok(won), "team {}", id);
+            assert_eq!(league.team_championship_appearances(id), Ok(reached), "team {}", id);
+        }
+
+        // Team 4 joins now, having sat out the first season; teams 0 to 3
+        // sit this one out
+        league.add_season_team(4, team("Team 4")).unwrap();
+        assert_eq!(league.team_playoff_record(4), Ok(LeagueTeamRecord::new()));
+        assert_eq!(league.team_championship_wins(4), Ok(0));
+        assert_eq!(league.team_championship_appearances(4), Ok(0));
+        assert_eq!(league.team_playoff_record(0), first.playoff_record(0));
+
+        // A team the league does not have still errors
+        assert_eq!(league.team_playoff_record(9), Err(String::from("No team with ID: 9")));
+        assert_eq!(league.team_championship_wins(9), Err(String::from("No team with ID: 9")));
+        assert_eq!(league.team_championship_appearances(9), Err(String::from("No team with ID: 9")));
     }
 
     #[test]
