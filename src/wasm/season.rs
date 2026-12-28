@@ -123,6 +123,31 @@ impl WasmLeagueSeason {
     // Schedule Generation
     // ---------------------------------------------------------------
 
+    /// Renames a conference before the schedule is generated
+    #[wasm_bindgen(js_name = "renameConference")]
+    pub fn rename_conference(&mut self, conference: usize, name: String) -> Result<(), JsError> {
+        self.inner.rename_conference(conference, &name).map_err(|e| JsError::new(&e))
+    }
+
+    /// Adds a new empty division to a conference before the scheudle
+    /// is generated
+    #[wasm_bindgen(js_name = "addDivision")]
+    pub fn add_division(&mut self, conference: usize, name: String) -> Result<usize, JsError> {
+        self.inner.add_division(conference, &name).map_err(|e| JsError::new(&e))
+    }
+
+    /// Renames a division in a conference before the schedule is generated
+    #[wasm_bindgen(js_name = "renameDivision")]
+    pub fn rename_division(&mut self, conference: usize, division: usize, name: String) -> Result<(), JsError> {
+        self.inner.rename_division(conference, division, &name).map_err(|e| JsError::new(&e))
+    }
+
+    /// Removes a division from a conference before the schedule is generated
+    #[wasm_bindgen(js_name = "removeDivision")]
+    pub fn remove_division(&mut self, conference: usize, division: usize) -> Result<(), JsError> {
+        self.inner.remove_division(conference, division).map_err(|e| JsError::new(&e))
+    }
+
     /// Places a season team in a division and removes it from its previous
     /// division. Errors once the schedule is generated.
     #[wasm_bindgen(js_name = "assignTeam")]

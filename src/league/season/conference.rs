@@ -7,10 +7,10 @@ use serde::{Serialize, Deserialize, Deserializer};
 use std::collections::HashSet;
 
 /// Maximum allowed length for a division name
-const MAX_DIVISION_NAME_LEN: usize = 64;
+pub const MAX_DIVISION_NAME_LEN: usize = 64;
 
 /// Maximum allowed length for a conference name
-const MAX_CONFERENCE_NAME_LEN: usize = 64;
+pub const MAX_CONFERENCE_NAME_LEN: usize = 64;
 
 /// # `LeagueDivisionRaw` struct
 ///

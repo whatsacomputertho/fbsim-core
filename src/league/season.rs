@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::team::FootballTeam;
 use crate::league::matchup::LeagueTeamRecord;
-use crate::league::season::conference::{LeagueConference, LeagueDivision};
+use crate::league::season::conference::{
+    LeagueConference, LeagueDivision, MAX_CONFERENCE_NAME_LEN, MAX_DIVISION_NAME_LEN,
+};
 use crate::league::season::week::LeagueSeasonWeek;
 use crate::league::season::matchup::{LeagueSeasonMatchup, LeagueSeasonMatchups};
 use crate::league::season::playoffs::LeagueSeasonPlayoffs;
@@ -695,6 +697,7 @@ impl LeagueSeason {
     /// season.add_conference(conference);
     /// ```
     pub fn add_conference(&mut self, conference: LeagueConference) -> Result<(), String> {
+        self.check_conference_name(conference.name(), None)?;
         let existing_teams: Vec<usize> = self
             .conferences
             .iter()
@@ -709,6 +712,189 @@ impl LeagueSeason {
             }
         }
         self.conferences.push(conference);
+        Ok(())
+    }
+
+    /// A conference of the season, by index, to edit
+    fn conference_at_mut(&mut self, conference: usize) -> Result<&mut LeagueConference, String> {
+        self.conferences
+            .get_mut(conference)
+            .ok_or_else(|| format!("No conference with index {}", conference))
+    }
+
+    /// The refusal of a non-empty conference name another conference of the
+    /// season already has (`except` is the conference being renamed)
+    fn check_conference_name(&self, name: &str, except: Option<usize>) -> Result<(), String> {
+        if name.len() > MAX_CONFERENCE_NAME_LEN {
+            return Err(format!(
+                "Conference name '{}' exceeds maximum length of {} characters",
+                name, MAX_CONFERENCE_NAME_LEN
+            ));
+        }
+        let in_use = self
+            .conferences
+            .iter()
+            .enumerate()
+            .any(|(i, c)| Some(i) != except && c.name() == name);
+        if !name.is_empty() && in_use {
+            return Err(format!("Conference name '{}' is already in use", name));
+        }
+        Ok(())
+    }
+
+    /// Rename a conference of the season, by index
+    ///
+    /// Refused once the schedule is generated, for a name over 64 characters,
+    /// and for a name another conference of the season already has (several
+    /// conferences may be unnamed).
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::conference::{LeagueConference, LeagueDivision};
+    ///
+    /// // A season with one conference of one division
+    /// let mut my_league_season = LeagueSeason::new();
+    /// let mut conference = LeagueConference::with_name("North");
+    /// conference.add_division(LeagueDivision::with_name("East")).unwrap();
+    /// my_league_season.add_conference(conference).unwrap();
+    ///
+    /// my_league_season.rename_conference(0, "South").unwrap();
+    /// assert_eq!(my_league_season.conferences()[0].name(), "South");
+    /// ```
+    pub fn rename_conference(&mut self, conference: usize, name: &str) -> Result<(), String> {
+        if !self.weeks.is_empty(){
+            return Err(format!(
+                "Cannot rename conference {}: Schedule already generated",
+                conference
+            ))
+        }
+        self.check_conference_name(name, Some(conference))?;
+        *self.conference_at_mut(conference)?.name_mut() = name.to_string();
+        Ok(())
+    }
+
+    /// Add an empty division to a conference of the season, returning its
+    /// index in the conference
+    ///
+    /// Refused once the schedule is generated, and for a name over 64
+    /// characters.
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::conference::{LeagueConference, LeagueDivision};
+    ///
+    /// // A season with one conference of one division
+    /// let mut my_league_season = LeagueSeason::new();
+    /// let mut conference = LeagueConference::with_name("North");
+    /// conference.add_division(LeagueDivision::with_name("East")).unwrap();
+    /// my_league_season.add_conference(conference).unwrap();
+    ///
+    /// assert_eq!(my_league_season.add_division(0, "West"), Ok(1));
+    /// assert_eq!(my_league_season.conferences()[0].divisions()[1].name(), "West");
+    /// ```
+    pub fn add_division(&mut self, conference: usize, name: &str) -> Result<usize, String> {
+        if !self.weeks.is_empty(){
+            return Err(format!(
+                "Cannot add division to conference {}: Schedule already generated",
+                conference
+            ));
+        }
+        if name.len() > MAX_DIVISION_NAME_LEN {
+            return Err(format!(
+                "Division name '{}' exceeds maximum length of {} characters",
+                name, MAX_DIVISION_NAME_LEN
+            ));
+        }
+        let conference = self.conference_at_mut(conference)?;
+        conference.add_division(LeagueDivision::with_name(name))?;
+        Ok(conference.divisions().len() - 1)
+    }
+
+    /// Rename a division of a conference of the season, by index
+    ///
+    /// Refused once the schedule is generated, and for a name over 64
+    /// characters.
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::conference::{LeagueConference, LeagueDivision};
+    ///
+    /// // A season with one conference of one division
+    /// let mut my_league_season = LeagueSeason::new();
+    /// let mut conference = LeagueConference::with_name("North");
+    /// conference.add_division(LeagueDivision::with_name("East")).unwrap();
+    /// my_league_season.add_conference(conference).unwrap();
+    ///
+    /// my_league_season.rename_division(0, 0, "Central").unwrap();
+    /// assert_eq!(my_league_season.conferences()[0].divisions()[0].name(), "Central");
+    /// ```
+    pub fn rename_division(&mut self, conference: usize, division: usize, name: &str) -> Result<(), String> {
+        if !self.weeks.is_empty(){
+            return Err(format!(
+                "Cannot rename division {} in conference {}: Schedule already generated",
+                division, conference
+            ));
+        }
+        if name.len() > MAX_DIVISION_NAME_LEN {
+            return Err(format!(
+                "Division name '{}' exceeds maximum length of {} characters",
+                name, MAX_DIVISION_NAME_LEN
+            ));
+        }
+        let target = self
+            .conference_at_mut(conference)?
+            .division_mut(division)
+            .ok_or_else(|| format!("No division with index {} in conference {}", division, conference))?;
+        *target.name_mut() = name.to_string();
+        Ok(())
+    }
+
+    /// Remove an empty division from a conference of the season, by index;
+    /// the divisions after it move up one index
+    ///
+    /// Refused once the schedule is generated, and for a division that still
+    /// has teams (they would be left in no division).
+    ///
+    /// ### Example
+    /// ```
+    /// use fbsim_core::team::FootballTeam;
+    /// use fbsim_core::league::season::LeagueSeason;
+    /// use fbsim_core::league::season::conference::{LeagueConference, LeagueDivision};
+    ///
+    /// // A season with one conference of one division
+    /// let mut my_league_season = LeagueSeason::new();
+    /// let mut conference = LeagueConference::with_name("North");
+    /// conference.add_division(LeagueDivision::with_name("East")).unwrap();
+    /// my_league_season.add_conference(conference).unwrap();
+    ///
+    /// my_league_season.remove_division(0, 0).unwrap();
+    /// assert!(my_league_season.conferences()[0].divisions().is_empty());
+    /// ```
+    pub fn remove_division(&mut self, conference: usize, division: usize) -> Result<(), String> {
+        if !self.weeks.is_empty(){
+            return Err(format!(
+                "Cannot remove division {} from conference {}: Schedule already generated",
+                division, conference
+            ));
+        }
+        let target = self.conference_at_mut(conference)?;
+        let teams = target
+            .division(division)
+            .ok_or_else(|| format!("No division with index {} in conference {}", division, conference))?
+            .num_teams();
+        if teams > 0 {
+            return Err(format!(
+                "Cannot remove division {} from conference {}: it still has {} teams",
+                division, conference, teams
+            ));
+        }
+        target.divisions_mut().remove(division);
         Ok(())
     }
 
@@ -4117,6 +4303,68 @@ mod tests {
         season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
         season.sim_regular_season(&mut rng).unwrap();
         assert_preview_matches(season, conference_options(3));
+    }
+
+    #[test]
+    fn test_conference_names() {
+        // North is named, the other conference is not
+        let mut season = season_with_conferences(2, 2);
+
+        // A name in use is refused, on adding and on renaming
+        assert_eq!(
+            season.add_conference(LeagueConference::with_name("North")),
+            Err(String::from("Conference name 'North' is already in use"))
+        );
+        assert_eq!(
+            season.rename_conference(1, "North"),
+            Err(String::from("Conference name 'North' is already in use"))
+        );
+
+        // A conference keeps its own name, several may be unnamed, and names
+        // are at most 64 characters
+        assert_eq!(season.rename_conference(0, "North"), Ok(()));
+        assert_eq!(season.add_conference(LeagueConference::new()), Ok(()));
+        assert_eq!(season.rename_conference(1, "South"), Ok(()));
+        assert_eq!(season.conferences()[1].name(), "South");
+        assert!(season.rename_conference(1, &"x".repeat(65)).is_err());
+        assert_eq!(season.rename_conference(5, "East"), Err(String::from("No conference with index 5")));
+    }
+
+    #[test]
+    fn test_edit_divisions() {
+        // North's one division holds teams 0 and 1
+        let mut season = season_with_conferences(2, 2);
+        assert_eq!(season.add_division(0, "West"), Ok(1));
+        assert_eq!(season.add_division(0, "Central"), Ok(2));
+        assert_eq!(season.rename_division(0, 1, "Pacific"), Ok(()));
+        let names = |season: &LeagueSeason| -> Vec<String> {
+            season.conferences()[0].divisions().iter().map(|d| d.name().to_string()).collect()
+        };
+        assert_eq!(names(&season), vec!["East", "Pacific", "Central"]);
+
+        // Only an empty division can be removed; the later ones move up
+        assert_eq!(
+            season.remove_division(0, 0),
+            Err(String::from("Cannot remove division 0 of conference 0: it still has 2 teams"))
+        );
+        assert_eq!(season.remove_division(0, 1), Ok(()));
+        assert_eq!(names(&season), vec!["East", "Central"]);
+        assert_eq!(
+            season.rename_division(0, 2, "West"),
+            Err(String::from("No division with index 2 in conference 0"))
+        );
+        assert!(season.add_division(0, &"x".repeat(65)).is_err());
+        season.remove_division(0, 1).unwrap();
+
+        // Once the schedule is generated, the conferences stay as they are
+        let mut rng = StdRng::seed_from_u64(1);
+        season.generate_schedule(LeagueSeasonScheduleOptions::new(), &mut rng).unwrap();
+        let refused = |edit: &str| Err(format!("Cannot {} for season {}: schedule already generated", edit, season.year()));
+        let expected = (refused("rename a conference"), refused("add a division"), refused("rename a division"), refused("remove a division"));
+        assert_eq!(season.rename_conference(0, "South"), expected.0);
+        assert_eq!(season.add_division(0, "West").map(|_| ()), expected.1);
+        assert_eq!(season.rename_division(0, 0, "West"), expected.2);
+        assert_eq!(season.remove_division(0, 0), expected.3);
     }
 
     fn conference_options(per_conference: usize) -> LeagueSeasonPlayoffOptions {
